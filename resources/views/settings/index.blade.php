@@ -37,21 +37,6 @@
             <h3 class="text-lg font-semibold text-gray-900">Ubah PIN</h3>
         </div>
         <div class="card-body">
-            @if(session('success'))
-            <div class="alert alert-success mb-4">
-                {{ session('success') }}
-            </div>
-            @endif
-            
-            @if($errors->any())
-            <div class="alert alert-danger mb-4">
-                <ul class="list-disc pl-5">
-                    @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            </div>
-            @endif
             
             <form method="POST" action="{{ route('settings.changePin') }}">
                 @csrf

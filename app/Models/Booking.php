@@ -26,20 +26,38 @@ class Booking extends Model
         return $this->belongsTo(Transaction::class);
     }
 
+    public function package()
+    {
+        return $this->belongsTo(BookingPackage::class, 'package_id');
+    }
+
+    public function addonDetails()
+    {
+        return $this->hasMany(BookingAddonDetail::class);
+    }
+
     // Helper method untuk generate booking code
     public static function generateBookingCode()
     {
         $date = date('Ymd');
-        $lastBooking = self::where('booking_code', 'like', "BOOK-{$date}-%")->latest()->first();
+        $lastBooking = self::where('booking_code', 'like', "BOOK-{$date}-%")
+            ->orderBy('id', 'desc')
+            ->first();
         
+        $lastNumber = 0;
         if ($lastBooking) {
-            $lastNumber = intval(substr($lastBooking->booking_code, -4));
-            $nextNumber = str_pad($lastNumber + 1, 4, '0', STR_PAD_LEFT);
-        } else {
-            $nextNumber = '0001';
+            $parts = explode('-', $lastBooking->booking_code);
+            $lastSeq = end($parts);
+            $lastNumber = intval($lastSeq);
         }
+
+        do {
+            $lastNumber++;
+            $nextNumber = str_pad($lastNumber, 4, '0', STR_PAD_LEFT);
+            $candidateCode = "BOOK-{$date}-{$nextNumber}";
+        } while (self::where('booking_code', $candidateCode)->exists());
         
-        return "BOOK-{$date}-{$nextNumber}";
+        return $candidateCode;
     }
 
     // Helper method untuk mendapatkan label kategori studio
@@ -63,6 +81,7 @@ class Booking extends Model
             'pending' => 'Pending',
             'confirmed' => 'Confirmed',
             'completed' => 'Completed',
+            'done' => 'Completed',
             'cancelled' => 'Cancelled',
         ];
         
@@ -85,10 +104,11 @@ class Booking extends Model
     public function calculateAdditionalCharge($packageType, $numberOfPeople)
     {
         $additionalCharge = 0;
+        $extraPrice = BookingAddon::getExtraPersonPrice();
         
-        if ($packageType === 'Paket 3 750k (max 15 orang)' && $numberOfPeople > 15) {
+        if ((str_contains((string) $packageType, 'Paket 3') || str_contains((string) $packageType, 'max 15')) && $numberOfPeople > 15) {
             $additionalPeople = $numberOfPeople - 15;
-            $additionalCharge = $additionalPeople * 50000; // 50k per additional person
+            $additionalCharge = $additionalPeople * $extraPrice;
         }
         
         return $additionalCharge;

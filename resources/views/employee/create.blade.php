@@ -9,16 +9,6 @@
         <h3 class="text-lg font-semibold text-gray-900">Form Tambah Karyawan</h3>
     </div>
     <div class="card-body">
-        @if($errors->any())
-            <div class="alert alert-danger mb-6">
-                <ul class="list-disc pl-5">
-                    @foreach($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            </div>
-        @endif
-        
         <form method="POST" action="{{ route('employee.store') }}">
             @csrf
             

@@ -27,22 +27,6 @@
             </div>
         </div>
         
-        @if(session('success'))
-            <div class="alert alert-success mb-6">
-                {{ session('success') }}
-            </div>
-        @endif
-        
-        @if($errors->any())
-            <div class="alert alert-danger mb-6">
-                <ul class="list-disc pl-5">
-                    @foreach($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            </div>
-        @endif
-        
         <form method="POST" action="{{ route('employee.update', $user) }}">
             @csrf
             @method('PUT')

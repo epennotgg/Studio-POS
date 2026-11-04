@@ -154,7 +154,16 @@ class TransactionController extends Controller
             \App\Models\AuditLog::create([
                 'user_id' => auth()->id(),
                 'action' => $transaction->status === 'paid' ? 'transaksi masuk' : 'transaksi masuk (DP)',
-                'details' => $transaction->toArray()
+                'details' => array_merge(
+                    $transaction->load('items.product')->toArray(),
+                    [
+                        'dp_payment_info' => $transaction->down_payment > 0
+                            ? ('Rp ' . number_format((float) $transaction->down_payment, 0, ',', '.') . ' (' . $transaction->payment_method . ')')
+                            : '-',
+                        'remaining_info' => 'Rp ' . number_format((float) $transaction->remaining_amount, 0, ',', '.'),
+                        'calculated_margin_rp' => 'Rp ' . number_format((float) $transaction->margin, 0, ',', '.'),
+                    ]
+                )
             ]);
 
             // Clear product caches after transaction (stock changed and popularity updated)
@@ -207,7 +216,7 @@ class TransactionController extends Controller
         $user = Auth::user();
         
         // Ambil semua transaksi (semua orang dapat melihat riwayat transaksi)
-        $query = Transaction::with(['user', 'items']);
+        $query = Transaction::with(['user', 'items.product']);
         
         // Set default 1-week filter jika tidak ada tanggal yang dipilih
         if (!$request->has('start_date') && !$request->has('end_date')) {
@@ -238,22 +247,46 @@ class TransactionController extends Controller
             }
         }
         
+        // Filter berdasarkan pencarian (Invoice ID / Nama Pelanggan / No HP)
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('invoice_id', 'like', "%{$search}%")
+                  ->orWhere('customer_name', 'like', "%{$search}%")
+                  ->orWhere('customer_phone', 'like', "%{$search}%");
+            });
+        }
+
         // Filter berdasarkan status
-        if ($request->has('status') && $request->status !== 'all') {
+        if ($request->filled('status') && $request->status !== 'all') {
             $query->where('status', $request->status);
         }
         
         // Filter berdasarkan tipe pelanggan
-        if ($request->has('customer_type') && $request->customer_type !== 'all') {
+        if ($request->filled('customer_type') && $request->customer_type !== 'all') {
             $query->where('customer_type', $request->customer_type);
         }
+
+        // Clone query untuk perhitungan revenue sebelum order/pagination
+        $baseFilteredQuery = clone $query;
+
+        // Tri-State Sorting: default -> asc -> desc
+        $sortField = $request->input('sort');
+        $sortDirection = strtolower((string) $request->input('direction', ''));
+        $allowedSorts = ['invoice_id', 'created_at', 'customer_name', 'customer_type', 'total_amount', 'payment_method', 'status'];
+
+        if (!empty($sortField) && in_array($sortField, $allowedSorts, true) && in_array($sortDirection, ['asc', 'desc'], true)) {
+            $query->orderBy($sortField, $sortDirection);
+        } else {
+            $query->latest('created_at');
+        }
         
-        $transactions = $query->latest()->paginate(20)->withQueryString();
+        $transactions = $query->paginate(20)->withQueryString();
         
         // Untuk perhitungan revenue, kita perlu menghitung total dari transaksi yang tidak dibatalkan
         // Jika status "pending", input DP sebagai pemasukan
         // Jika status "lunas", input total harga sebagai pemasukan
-        $revenueQuery = clone $query;
+        $revenueQuery = clone $baseFilteredQuery;
         $totalRevenue = $revenueQuery->where('status', '!=', 'cancelled')
             ->get()
             ->sum(function($transaction) {
@@ -285,7 +318,7 @@ class TransactionController extends Controller
         $weeklyEndDate = date('Y-m-d');
         $weeklyStartDate = date('Y-m-d', strtotime('-7 days'));
         
-        $weeklyQuery = Transaction::query();
+        $weeklyQuery = Transaction::with('items.product');
         if ($user->role !== 'admin') {
             $weeklyQuery->where('user_id', $user->id);
         }
@@ -305,13 +338,13 @@ class TransactionController extends Controller
         
         $weeklyTransactionCount = $weeklyTransactions->count();
         $weeklyAverage = $weeklyTransactionCount > 0 ? $weeklyRevenue / $weeklyTransactionCount : 0;
-        $weeklyMargin = $weeklyTransactions->sum('margin');
+        $weeklyMargin = $weeklyTransactions->sum(fn($t) => $t->calculated_margin);
         
         // 2. Omset Bulan Ini (tanggal 1 sampai hari ini)
         $monthlyStartDate = date('Y-m-01'); // Tanggal 1 bulan ini
         $monthlyEndDate = date('Y-m-d'); // Hari ini
         
-        $monthlyQuery = Transaction::query();
+        $monthlyQuery = Transaction::with('items.product');
         if ($user->role !== 'admin') {
             $monthlyQuery->where('user_id', $user->id);
         }
@@ -331,13 +364,13 @@ class TransactionController extends Controller
         
         $monthlyTransactionCount = $monthlyTransactions->count();
         $monthlyAverage = $monthlyTransactionCount > 0 ? $monthlyRevenue / $monthlyTransactionCount : 0;
-        $monthlyMargin = $monthlyTransactions->sum('margin');
+        $monthlyMargin = $monthlyTransactions->sum(fn($t) => $t->calculated_margin);
         
         // 3. Omset 30 Hari Terakhir (hari ini sampai 30 hari kebelakang)
         $last30DaysEndDate = date('Y-m-d');
         $last30DaysStartDate = date('Y-m-d', strtotime('-30 days'));
         
-        $last30DaysQuery = Transaction::query();
+        $last30DaysQuery = Transaction::with('items.product');
         if ($user->role !== 'admin') {
             $last30DaysQuery->where('user_id', $user->id);
         }
@@ -357,7 +390,7 @@ class TransactionController extends Controller
         
         $last30DaysTransactionCount = $last30DaysTransactions->count();
         $last30DaysAverage = $last30DaysTransactionCount > 0 ? $last30DaysRevenue / $last30DaysTransactionCount : 0;
-        $last30DaysMargin = $last30DaysTransactions->sum('margin');
+        $last30DaysMargin = $last30DaysTransactions->sum(fn($t) => $t->calculated_margin);
         
         // ==================== BREAKDOWN REVENUE ====================
         
@@ -366,108 +399,138 @@ class TransactionController extends Controller
         $pendingRevenue = $query->clone()->where('status', 'pending')->sum('down_payment');
         $downPaymentRevenue = $query->clone()->where('status', 'pending')->sum('down_payment');
         
-        // Calculate DP profit percentage (current month vs last month)
-        $currentMonth = date('Y-m');
-        $lastMonth = date('Y-m', strtotime('-1 month'));
-        
-        // Get current month down payments
+        // Perbandingan 3 Bulan Terakhir (2 Bulan Lalu, Bulan Lalu, Bulan Ini) untuk Bar Chart Breakdown Status
+        $nowCarbon = \Carbon\Carbon::now();
+        $oneMonthAgoCarbon = $nowCarbon->copy()->subMonthsNoOverflow(1);
+        $twoMonthsAgoCarbon = $nowCarbon->copy()->subMonthsNoOverflow(2);
+
+        $currentMonthLabel = $nowCarbon->translatedFormat('M Y');
+        $lastMonthLabel = $oneMonthAgoCarbon->translatedFormat('M Y');
+        $twoMonthsAgoLabel = $twoMonthsAgoCarbon->translatedFormat('M Y');
+
+        $currentMonthPaidQuery = Transaction::query();
         $currentMonthDPQuery = Transaction::query();
-        if ($user->role !== 'admin') {
-            $currentMonthDPQuery->where('user_id', $user->id);
-        }
-        
-        $currentMonthDP = $currentMonthDPQuery->where('status', 'pending')
-            ->whereYear('created_at', date('Y'))
-            ->whereMonth('created_at', date('m'))
-            ->sum('down_payment');
-        
-        // Get last month down payments
+        $lastMonthPaidQuery = Transaction::query();
         $lastMonthDPQuery = Transaction::query();
+        $twoMonthsAgoPaidQuery = Transaction::query();
+        $twoMonthsAgoDPQuery = Transaction::query();
+
         if ($user->role !== 'admin') {
+            $currentMonthPaidQuery->where('user_id', $user->id);
+            $currentMonthDPQuery->where('user_id', $user->id);
+            $lastMonthPaidQuery->where('user_id', $user->id);
             $lastMonthDPQuery->where('user_id', $user->id);
+            $twoMonthsAgoPaidQuery->where('user_id', $user->id);
+            $twoMonthsAgoDPQuery->where('user_id', $user->id);
         }
-        
-        $lastMonthDP = $lastMonthDPQuery->where('status', 'pending')
-            ->whereYear('created_at', date('Y', strtotime('-1 month')))
-            ->whereMonth('created_at', date('m', strtotime('-1 month')))
+
+        $currentMonthPaid = $currentMonthPaidQuery->where('status', 'paid')
+            ->whereYear('created_at', $nowCarbon->year)
+            ->whereMonth('created_at', $nowCarbon->month)
+            ->sum('total_amount');
+
+        $currentMonthDP = $currentMonthDPQuery->where('status', 'pending')
+            ->whereYear('created_at', $nowCarbon->year)
+            ->whereMonth('created_at', $nowCarbon->month)
             ->sum('down_payment');
-        
-        // Calculate profit percentage
+
+        $lastMonthPaid = $lastMonthPaidQuery->where('status', 'paid')
+            ->whereYear('created_at', $oneMonthAgoCarbon->year)
+            ->whereMonth('created_at', $oneMonthAgoCarbon->month)
+            ->sum('total_amount');
+
+        $lastMonthDP = $lastMonthDPQuery->where('status', 'pending')
+            ->whereYear('created_at', $oneMonthAgoCarbon->year)
+            ->whereMonth('created_at', $oneMonthAgoCarbon->month)
+            ->sum('down_payment');
+
+        $twoMonthsAgoPaid = $twoMonthsAgoPaidQuery->where('status', 'paid')
+            ->whereYear('created_at', $twoMonthsAgoCarbon->year)
+            ->whereMonth('created_at', $twoMonthsAgoCarbon->month)
+            ->sum('total_amount');
+
+        $twoMonthsAgoDP = $twoMonthsAgoDPQuery->where('status', 'pending')
+            ->whereYear('created_at', $twoMonthsAgoCarbon->year)
+            ->whereMonth('created_at', $twoMonthsAgoCarbon->month)
+            ->sum('down_payment');
+
+        $currentMonthTotalStatus = (float) $currentMonthPaid + (float) $currentMonthDP;
+        $lastMonthTotalStatus = (float) $lastMonthPaid + (float) $lastMonthDP;
+        $twoMonthsAgoTotalStatus = (float) $twoMonthsAgoPaid + (float) $twoMonthsAgoDP;
+
+        // Calculate growth percentage (Bulan Ini vs Bulan Lalu)
         $dpProfitPercentage = 0;
-        if ($lastMonthDP > 0) {
-            $dpProfitPercentage = (($currentMonthDP - $lastMonthDP) / $lastMonthDP) * 100;
-        } elseif ($currentMonthDP > 0 && $lastMonthDP == 0) {
-            // If last month was 0 and current month has DP, show 100% growth
+        if ($lastMonthTotalStatus > 0) {
+            $dpProfitPercentage = (($currentMonthTotalStatus - $lastMonthTotalStatus) / $lastMonthTotalStatus) * 100;
+        } elseif ($currentMonthTotalStatus > 0 && $lastMonthTotalStatus == 0) {
             $dpProfitPercentage = 100;
         }
         
-        // Breakdown berdasarkan tipe pelanggan
-        $generalRevenue = $query->clone()->where('customer_type', 'umum')
-            ->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
+        // Breakdown 3 Bulan Terakhir untuk Tipe Pelanggan & Metode Pembayaran
+        $threeMonthConfigs = [
+            'two_months_ago' => ['carbon' => $twoMonthsAgoCarbon, 'label' => $twoMonthsAgoLabel],
+            'last_month' => ['carbon' => $oneMonthAgoCarbon, 'label' => $lastMonthLabel],
+            'current_month' => ['carbon' => $nowCarbon, 'label' => $currentMonthLabel],
+        ];
+
+        $customerThreeMonths = [];
+        $paymentThreeMonths = [];
+
+        foreach ($threeMonthConfigs as $mKey => $mCfg) {
+            $mCarbon = $mCfg['carbon'];
+            $mQuery = Transaction::query()
+                ->whereYear('created_at', $mCarbon->year)
+                ->whereMonth('created_at', $mCarbon->month)
+                ->where('status', '!=', 'cancelled');
+
+            if ($user->role !== 'admin') {
+                $mQuery->where('user_id', $user->id);
+            }
+
+            $mTransactions = $mQuery->get();
+
+            $mUmum = $mTransactions->where('customer_type', 'umum')->sum(
+                fn ($tx) => $tx->status === 'pending' ? (float) $tx->down_payment : (float) $tx->total_amount
+            );
+            $mAgen1 = $mTransactions->where('customer_type', 'agen1')->sum(
+                fn ($tx) => $tx->status === 'pending' ? (float) $tx->down_payment : (float) $tx->total_amount
+            );
+            $mAgen2 = $mTransactions->where('customer_type', 'agen2')->sum(
+                fn ($tx) => $tx->status === 'pending' ? (float) $tx->down_payment : (float) $tx->total_amount
+            );
+
+            $customerThreeMonths[$mKey] = [
+                'label' => $mCfg['label'],
+                'umum' => $mUmum,
+                'agen1' => $mAgen1,
+                'agen2' => $mAgen2,
+                'total' => $mUmum + $mAgen1 + $mAgen2,
+            ];
+
+            $mPayBuckets = ['Cash' => 0.0, 'Transfer' => 0.0, 'QRIS' => 0.0];
+            foreach ($mTransactions as $tx) {
+                foreach ($tx->getPaymentBreakdown() as $method => $amount) {
+                    $mPayBuckets[$method] = ($mPayBuckets[$method] ?? 0.0) + (float) $amount;
                 }
-            });
-        
-        $agent1Revenue = $query->clone()->where('customer_type', 'agen1')
-            ->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            });
-        
-        $agent2Revenue = $query->clone()->where('customer_type', 'agen2')
-            ->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            });
-        
-        // Breakdown berdasarkan metode pembayaran
-        $cashRevenue = $query->clone()->where('payment_method', 'Cash')
-            ->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            });
-        
-        $transferRevenue = $query->clone()->where('payment_method', 'Transfer')
-            ->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            });
-        
-        $qrisRevenue = $query->clone()->where('payment_method', 'QRIS')
-            ->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            });
+            }
+
+            $paymentThreeMonths[$mKey] = [
+                'label' => $mCfg['label'],
+                'cash' => $mPayBuckets['Cash'],
+                'transfer' => $mPayBuckets['Transfer'],
+                'qris' => $mPayBuckets['QRIS'],
+                'total' => $mPayBuckets['Cash'] + $mPayBuckets['Transfer'] + $mPayBuckets['QRIS'],
+            ];
+        }
+
+        // Data keterangan di bawah grafik tetap menggunakan Bulan Ini (Tanggal 1 s/d Hari Ini)
+        $generalRevenue = $customerThreeMonths['current_month']['umum'];
+        $agent1Revenue = $customerThreeMonths['current_month']['agen1'];
+        $agent2Revenue = $customerThreeMonths['current_month']['agen2'];
+
+        $cashRevenue = $paymentThreeMonths['current_month']['cash'];
+        $transferRevenue = $paymentThreeMonths['current_month']['transfer'];
+        $qrisRevenue = $paymentThreeMonths['current_month']['qris'];
         
         // Format tanggal untuk tampilan
         $weeklyStartDateFormatted = date('d/m/Y', strtotime($weeklyStartDate));
@@ -509,6 +572,17 @@ class TransactionController extends Controller
             'pendingRevenue',
             'downPaymentRevenue',
             'dpProfitPercentage',
+            'currentMonthLabel',
+            'lastMonthLabel',
+            'twoMonthsAgoLabel',
+            'currentMonthPaid',
+            'currentMonthDP',
+            'lastMonthPaid',
+            'lastMonthDP',
+            'twoMonthsAgoPaid',
+            'twoMonthsAgoDP',
+            'customerThreeMonths',
+            'paymentThreeMonths',
             'generalRevenue',
             'agent1Revenue',
             'agent2Revenue',
@@ -561,7 +635,7 @@ class TransactionController extends Controller
 
         // For admin: export a complete 1-month financial report
         $transactions = Transaction::whereBetween('created_at', [$startOfMonth, $endOfMonth])
-            ->with('user')
+            ->with(['user', 'items.product'])
             ->get();
 
         // Statistik Performa & Total Revenue
@@ -571,6 +645,9 @@ class TransactionController extends Controller
         
         $totalRevenueForAll = $transactions->where('status', '!=', 'cancelled')
             ->sum(function($t) { return $t->status === 'pending' ? $t->down_payment : $t->total_amount; });
+
+        $totalMarginForAll = $transactions->where('status', '!=', 'cancelled')
+            ->sum(function($t) { return $t->calculated_margin; });
 
         // Pendapatan per Kategori
         $categoryResults = DB::table('transaction_items')
@@ -583,7 +660,7 @@ class TransactionController extends Controller
                 'categories.name as category_name',
                 DB::raw('SUM(transaction_items.quantity) as total_qty'),
                 DB::raw('SUM(transaction_items.subtotal) as total_revenue'),
-                DB::raw('SUM(transaction_items.margin) as total_margin')
+                DB::raw('SUM((transaction_items.price_at_transaction - COALESCE(products.buy_price, 0)) * transaction_items.quantity) as total_margin')
             )
             ->groupBy('categories.id', 'categories.name')
             ->get();
@@ -597,6 +674,7 @@ class TransactionController extends Controller
         fputcsv($handle, ['Dicetak Oleh', $user->name]);
         fputcsv($handle, ['Tanggal Cetak', date('d/m/Y H:i')]);
         fputcsv($handle, ['Total Omset Periode', 'Rp ' . number_format($totalRevenueForAll, 0, ',', '.')]);
+        fputcsv($handle, ['Total Margin (Keuntungan Bersih)', 'Rp ' . number_format($totalMarginForAll, 0, ',', '.')]);
         fputcsv($handle, []);
 
         // Section: Ringkasan Transaksi
@@ -656,14 +734,30 @@ class TransactionController extends Controller
         }
         fputcsv($handle, []);
 
-        // Section: Pendapatan per Metode Pembayaran
+        // Section: Pendapatan per Metode Pembayaran (Mendukung Split DP & Pelunasan)
         fputcsv($handle, ['PENDAPATAN PER METODE PEMBAYARAN']);
-        fputcsv($handle, ['Metode', 'Jumlah Transaksi', 'Total Pemasukan', 'Kontribusi (%)']);
-        $pms = $transactions->where('status', '!=', 'cancelled')->groupBy('payment_method');
-        foreach ($pms as $method => $group) {
-            $total = $group->sum(function($t) { return $t->status === 'pending' ? $t->down_payment : $t->total_amount; });
-            $perc = $totalRevenueForAll > 0 ? ($total / $totalRevenueForAll) * 100 : 0;
-            fputcsv($handle, [$method, $group->count(), number_format($total, 0, ',', '.'), number_format($perc, 2) . '%']);
+        fputcsv($handle, ['Metode', 'Frekuensi Pembayaran', 'Total Pemasukan', 'Kontribusi (%)']);
+        $methodTotals = [
+            'Cash' => ['count' => 0, 'income' => 0],
+            'Transfer' => ['count' => 0, 'income' => 0],
+            'QRIS' => ['count' => 0, 'income' => 0],
+        ];
+        foreach ($transactions->where('status', '!=', 'cancelled') as $t) {
+            foreach ($t->getPaymentBreakdown() as $m => $amt) {
+                if ($amt > 0) {
+                    if (!isset($methodTotals[$m])) {
+                        $methodTotals[$m] = ['count' => 0, 'income' => 0];
+                    }
+                    $methodTotals[$m]['count']++;
+                    $methodTotals[$m]['income'] += $amt;
+                }
+            }
+        }
+        foreach ($methodTotals as $method => $stat) {
+            if ($stat['income'] > 0 || $stat['count'] > 0) {
+                $perc = $totalRevenueForAll > 0 ? ($stat['income'] / $totalRevenueForAll) * 100 : 0;
+                fputcsv($handle, [$method, $stat['count'], number_format($stat['income'], 0, ',', '.'), number_format($perc, 2) . '%']);
+            }
         }
         fputcsv($handle, []);
 
@@ -680,19 +774,27 @@ class TransactionController extends Controller
 
         // Section: Daftar Transaksi Detail
         fputcsv($handle, ['DAFTAR TRANSAKSI DETAIL']);
-        fputcsv($handle, ['ID Invoice', 'Tanggal', 'Kasir', 'Pelanggan', 'Metode', 'Total', 'DP', 'Margin', 'Status', '% Omset']);
+        fputcsv($handle, ['ID Invoice', 'Tanggal', 'Kasir', 'Pelanggan', 'Metode (Utama/DP)', 'Nominal DP', 'Metode Pelunasan', 'Nominal Pelunasan/Sisa', 'Total', 'Margin', 'Status', '% Omset']);
         foreach ($transactions as $t) {
             $rev = $t->status === 'cancelled' ? 0 : ($t->status === 'pending' ? $t->down_payment : $t->total_amount);
             $perc = $totalRevenueForAll > 0 ? ($rev / $totalRevenueForAll) * 100 : 0;
+            $hasDpOrBooking = ((float)$t->down_payment > 0) || str_starts_with((string)$t->invoice_id, 'INV-BK-');
+            $dpAmount = $hasDpOrBooking ? (float)$t->down_payment : 0;
+            $pelunasanAmount = $hasDpOrBooking ? max(0, (float)$t->total_amount - (float)$t->down_payment) : (float)$t->total_amount;
+            $pelunasanMethod = $hasDpOrBooking
+                ? ($t->status === 'paid' ? ($t->final_payment_method ?: $t->payment_method) : ($t->final_payment_method ?: '-'))
+                : $t->payment_method;
             fputcsv($handle, [
                 $t->invoice_id,
                 $t->created_at->format('d/m/Y H:i'),
                 $t->user->name ?? 'N/A',
                 $t->customer_name,
                 $t->payment_method,
+                number_format($dpAmount, 0, ',', '.'),
+                $pelunasanMethod,
+                number_format($pelunasanAmount, 0, ',', '.'),
                 number_format($t->total_amount, 0, ',', '.'),
-                number_format($t->down_payment, 0, ',', '.'),
-                number_format($t->margin, 0, ',', '.'),
+                number_format($t->calculated_margin, 0, ',', '.'),
                 $t->status,
                 number_format($perc, 2) . '%'
             ]);
@@ -787,17 +889,34 @@ class TransactionController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($transaction) {
+            DB::transaction(function () use ($transaction, $request) {
+                $beforeData = $transaction->toArray();
+                $dpMethod = Transaction::normalizePaymentMethod($transaction->payment_method);
+                $finalMethod = $request->filled('final_payment_method')
+                    ? Transaction::normalizePaymentMethod($request->final_payment_method)
+                    : ($transaction->final_payment_method ?: $dpMethod);
+                $pelunasanNominal = max(0, (float) $transaction->total_amount - (float) $transaction->down_payment);
+
                 // Update status transaksi menjadi 'paid' dan sisa pembayaran menjadi 0
                 $transaction->update([
                     'status' => 'paid',
                     'remaining_amount' => 0,
+                    'final_payment_method' => $finalMethod,
                 ]);
 
                 \App\Models\AuditLog::create([
                     'user_id' => auth()->id(),
                     'action' => 'transaksi lunas',
-                    'details' => $transaction->toArray()
+                    'details' => [
+                        'invoice_id' => $transaction->invoice_id,
+                        'customer_name' => $transaction->customer_name,
+                        'total_amount' => 'Rp ' . number_format((float) $transaction->total_amount, 0, ',', '.'),
+                        'dp_payment' => 'Rp ' . number_format((float) $transaction->down_payment, 0, ',', '.') . " ({$dpMethod})",
+                        'pelunasan_payment' => 'Rp ' . number_format($pelunasanNominal, 0, ',', '.') . " ({$finalMethod})",
+                        'margin' => 'Rp ' . number_format((float) $transaction->calculated_margin, 0, ',', '.'),
+                        'before' => $beforeData,
+                        'after' => $transaction->fresh()->toArray(),
+                    ]
                 ]);
             });
 
@@ -904,7 +1023,7 @@ class TransactionController extends Controller
         if ($user->role !== 'admin') {
             $query->where('user_id', $user->id);
         }
-        $transactions = $query->with('user')->get();
+        $transactions = $query->with(['user', 'items.product'])->get();
 
         // 2. Statistik Performa & Total Revenue
         $totalSuccess = $transactions->where('status', 'paid')->count();
@@ -913,6 +1032,9 @@ class TransactionController extends Controller
         
         $totalRevenueForAll = $transactions->where('status', '!=', 'cancelled')
             ->sum(function($t) { return $t->status === 'pending' ? $t->down_payment : $t->total_amount; });
+
+        $totalMarginForAll = $transactions->where('status', '!=', 'cancelled')
+            ->sum(function($t) { return $t->calculated_margin; });
 
         // 3. Perbandingan Omset Bulanan (3 Bulan)
         $monthlyStats = [];
@@ -953,7 +1075,7 @@ class TransactionController extends Controller
                 'categories.name as category_name',
                 DB::raw('SUM(transaction_items.quantity) as total_qty'),
                 DB::raw('SUM(transaction_items.subtotal) as total_revenue'),
-                DB::raw('SUM(transaction_items.margin) as total_margin')
+                DB::raw('SUM((transaction_items.price_at_transaction - COALESCE(products.buy_price, 0)) * transaction_items.quantity) as total_margin')
             )
             ->groupBy('categories.id', 'categories.name')
             ->get();
@@ -967,6 +1089,7 @@ class TransactionController extends Controller
         fputcsv($handle, ['Dicetak Oleh', $user->name]);
         fputcsv($handle, ['Tanggal Cetak', date('d/m/Y H:i')]);
         fputcsv($handle, ['Total Omset Periode', 'Rp ' . number_format($totalRevenueForAll, 0, ',', '.')]);
+        fputcsv($handle, ['Total Margin (Keuntungan Bersih)', 'Rp ' . number_format($totalMarginForAll, 0, ',', '.')]);
         fputcsv($handle, []);
 
         // Section: Ringkasan Transaksi
@@ -1036,14 +1159,30 @@ class TransactionController extends Controller
         }
         fputcsv($handle, []);
 
-        // Section: Pendapatan per Metode Pembayaran
+        // Section: Pendapatan per Metode Pembayaran (Mendukung Split DP & Pelunasan)
         fputcsv($handle, ['PENDAPATAN PER METODE PEMBAYARAN']);
-        fputcsv($handle, ['Metode', 'Jumlah Transaksi', 'Total Pemasukan', 'Kontribusi (%)']);
-        $pms = $transactions->where('status', '!=', 'cancelled')->groupBy('payment_method');
-        foreach ($pms as $method => $group) {
-            $total = $group->sum(function($t) { return $t->status === 'pending' ? $t->down_payment : $t->total_amount; });
-            $perc = $totalRevenueForAll > 0 ? ($total / $totalRevenueForAll) * 100 : 0;
-            fputcsv($handle, [$method, $group->count(), number_format($total, 0, ',', '.'), number_format($perc, 2) . '%']);
+        fputcsv($handle, ['Metode', 'Frekuensi Pembayaran', 'Total Pemasukan', 'Kontribusi (%)']);
+        $methodTotals = [
+            'Cash' => ['count' => 0, 'income' => 0],
+            'Transfer' => ['count' => 0, 'income' => 0],
+            'QRIS' => ['count' => 0, 'income' => 0],
+        ];
+        foreach ($transactions->where('status', '!=', 'cancelled') as $t) {
+            foreach ($t->getPaymentBreakdown() as $m => $amt) {
+                if ($amt > 0) {
+                    if (!isset($methodTotals[$m])) {
+                        $methodTotals[$m] = ['count' => 0, 'income' => 0];
+                    }
+                    $methodTotals[$m]['count']++;
+                    $methodTotals[$m]['income'] += $amt;
+                }
+            }
+        }
+        foreach ($methodTotals as $method => $stat) {
+            if ($stat['income'] > 0 || $stat['count'] > 0) {
+                $perc = $totalRevenueForAll > 0 ? ($stat['income'] / $totalRevenueForAll) * 100 : 0;
+                fputcsv($handle, [$method, $stat['count'], number_format($stat['income'], 0, ',', '.'), number_format($perc, 2) . '%']);
+            }
         }
         fputcsv($handle, []);
 
@@ -1060,19 +1199,27 @@ class TransactionController extends Controller
 
         // Section: Daftar Transaksi Detail
         fputcsv($handle, ['DAFTAR TRANSAKSI 3 BULAN']);
-        fputcsv($handle, ['ID Invoice', 'Tanggal', 'Kasir', 'Pelanggan', 'Metode', 'Total', 'DP', 'Margin', 'Status', '% Omset']);
+        fputcsv($handle, ['ID Invoice', 'Tanggal', 'Kasir', 'Pelanggan', 'Metode (Utama/DP)', 'Nominal DP', 'Metode Pelunasan', 'Nominal Pelunasan/Sisa', 'Total', 'Margin', 'Status', '% Omset']);
         foreach ($transactions as $t) {
             $rev = $t->status === 'cancelled' ? 0 : ($t->status === 'pending' ? $t->down_payment : $t->total_amount);
             $perc = $totalRevenueForAll > 0 ? ($rev / $totalRevenueForAll) * 100 : 0;
+            $hasDpOrBooking = ((float)$t->down_payment > 0) || str_starts_with((string)$t->invoice_id, 'INV-BK-');
+            $dpAmount = $hasDpOrBooking ? (float)$t->down_payment : 0;
+            $pelunasanAmount = $hasDpOrBooking ? max(0, (float)$t->total_amount - (float)$t->down_payment) : (float)$t->total_amount;
+            $pelunasanMethod = $hasDpOrBooking
+                ? ($t->status === 'paid' ? ($t->final_payment_method ?: $t->payment_method) : ($t->final_payment_method ?: '-'))
+                : $t->payment_method;
             fputcsv($handle, [
                 $t->invoice_id,
                 $t->created_at->format('d/m/Y H:i'),
                 $t->user->name ?? 'N/A',
                 $t->customer_name,
                 $t->payment_method,
+                number_format($dpAmount, 0, ',', '.'),
+                $pelunasanMethod,
+                number_format($pelunasanAmount, 0, ',', '.'),
                 number_format($t->total_amount, 0, ',', '.'),
-                number_format($t->down_payment, 0, ',', '.'),
-                number_format($t->margin, 0, ',', '.'),
+                number_format($t->calculated_margin, 0, ',', '.'),
                 $t->status,
                 number_format($perc, 2) . '%'
             ]);

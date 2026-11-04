@@ -4,6 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <!-- Prevent Search Engine Indexing -->
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+    <meta name="googlebot" content="noindex, nofollow">
+    <meta name="bingbot" content="noindex, nofollow">
+    <!-- Favicon -->
+    <link rel="icon" type="image/jpeg" href="{{ asset('assets/icont.jpg') }}">
+    <link rel="shortcut icon" type="image/jpeg" href="{{ asset('assets/icont.jpg') }}">
+    <link rel="apple-touch-icon" href="{{ asset('assets/icont.jpg') }}">
     <title>@yield('title')</title>
     <!-- Font Awesome Local -->
     <link rel="stylesheet" href="{{ asset('fontawesome/css/all.min.css') }}">
@@ -63,13 +71,16 @@
                         <span class="nav-icon"><i class="fas fa-clipboard-list"></i></span>
                         <span class="nav-text">Audit Log</span>
                     </a>
+
+                    <a href="{{ route('landing-editor.index') }}" class="nav-item {{ request()->is('landing-editor*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-globe"></i></span>
+                        <span class="nav-text">Landing Page Editor</span>
+                    </a>
                     
-                    @if(Auth::user()->username === 'admin')
                     <a href="{{ route('server-panel.index') }}" class="nav-item {{ request()->is('server-panel*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-server"></i></span>
                         <span class="nav-text">Server Panel</span>
                     </a>
-                    @endif
                     
                     <a href="{{ route('backup.index') }}" class="nav-item {{ request()->is('backup*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-database"></i></span>
@@ -109,8 +120,8 @@
                 <h2 class="page-title">@yield('page-title', 'Dashboard')</h2>
             </div>
             <div class="flex items-center gap-2">
-                <button id="themeToggle" class="btn btn-secondary" style="background: var(--secondary); color: white; padding: 6px 12px;">
-                    <i class="fas fa-moon"></i> <span class="theme-text">Dark Mode</span>
+                <button id="themeToggle" class="btn btn-secondary inline-flex items-center gap-2" style="background: var(--secondary); color: white; padding: 6px 14px; border-radius: 10px; font-weight: 600;">
+                    <i class="fas fa-moon mr-1"></i> <span class="theme-text">Dark Mode</span>
                 </button>
                 @yield('header-actions')
             </div>
@@ -118,20 +129,52 @@
         
         <div class="content-wrapper">
             @if(session('success'))
-                <div class="alert alert-success">
-                    {{ session('success') }}
+                <div class="alert alert-success border-l-4 border-green-500 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 p-4 rounded-xl mb-6 shadow-sm flex justify-between items-center">
+                    <div class="flex items-center">
+                        <i class="fas fa-check-circle mr-3 text-lg"></i>
+                        <span class="font-medium">{{ session('success') }}</span>
+                    </div>
+                    <button type="button" onclick="this.parentElement.remove()" class="text-green-500 hover:text-green-700 ml-4">
+                        <i class="fas fa-times"></i>
+                    </button>
                 </div>
             @endif
             
             @if(session('error'))
-                <div class="alert alert-danger">
-                    {{ session('error') }}
+                <div class="alert alert-danger border-l-4 border-red-500 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 p-4 rounded-xl mb-6 shadow-sm flex justify-between items-center">
+                    <div class="flex items-center">
+                        <i class="fas fa-exclamation-circle mr-3 text-lg"></i>
+                        <span class="font-medium">{{ session('error') }}</span>
+                    </div>
+                    <button type="button" onclick="this.parentElement.remove()" class="text-red-500 hover:text-red-700 ml-4">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            @endif
+
+            @if(session('info'))
+                <div class="alert alert-info border-l-4 border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 p-4 rounded-xl mb-6 shadow-sm flex justify-between items-center">
+                    <div class="flex items-center">
+                        <i class="fas fa-info-circle mr-3 text-lg"></i>
+                        <span class="font-medium">{{ session('info') }}</span>
+                    </div>
+                    <button type="button" onclick="this.parentElement.remove()" class="text-blue-500 hover:text-blue-700 ml-4">
+                        <i class="fas fa-times"></i>
+                    </button>
                 </div>
             @endif
             
             @if($errors->any())
-                <div class="alert alert-danger">
-                    <ul style="margin: 0; padding-left: 20px;">
+                <div class="alert alert-danger border-l-4 border-red-500 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 p-4 rounded-xl mb-6 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center font-bold">
+                            <i class="fas fa-exclamation-triangle mr-2 text-lg"></i> Mohon periksa kesalahan berikut:
+                        </div>
+                        <button type="button" onclick="this.parentElement.parentElement.remove()" class="text-red-500 hover:text-red-700 ml-4">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    <ul class="list-disc ml-8 text-sm space-y-1">
                         @foreach($errors->all() as $error)
                             <li>{{ $error }}</li>
                         @endforeach

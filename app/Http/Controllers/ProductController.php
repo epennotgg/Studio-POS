@@ -15,12 +15,12 @@ class ProductController extends Controller
         $query = Product::with('category');
         
         // Filter berdasarkan kategori
-        if ($request->has('category_id') && $request->category_id) {
+        if ($request->filled('category_id') && $request->category_id !== 'all') {
             $query->where('category_id', $request->category_id);
         }
         
         // Filter berdasarkan stok
-        if ($request->has('stock_range') && $request->stock_range) {
+        if ($request->filled('stock_range') && $request->stock_range !== 'all') {
             switch ($request->stock_range) {
                 case 'low':
                     $query->where('stock', '<', 20);
@@ -35,8 +35,8 @@ class ProductController extends Controller
         }
         
         // Filter berdasarkan pencarian
-        if ($request->has('search') && $request->search) {
-            $searchTerm = $request->search;
+        if ($request->filled('search')) {
+            $searchTerm = trim($request->search);
             $query->where(function($q) use ($searchTerm) {
                 $q->where('name', 'like', "%{$searchTerm}%")
                   ->orWhere('type_color', 'like', "%{$searchTerm}%")
@@ -44,14 +44,26 @@ class ProductController extends Controller
             });
         }
         
-        // Sorting
-        if ($request->has('sort') && $request->sort) {
-            switch ($request->sort) {
+        // Tri-State Sorting: default -> asc -> desc
+        $sortField = $request->input('sort');
+        $sortDirection = strtolower((string) $request->input('direction', ''));
+        $allowedColumns = ['name', 'category_id', 'type_color', 'stock', 'buy_price', 'price_general', 'price_agent1', 'price_agent2', 'created_at'];
+
+        if (!empty($sortField) && in_array($sortField, $allowedColumns, true) && in_array($sortDirection, ['asc', 'desc'], true)) {
+            $query->orderBy($sortField, $sortDirection);
+        } elseif (!empty($sortField)) {
+            switch ($sortField) {
                 case 'name_asc':
                     $query->orderBy('name', 'asc');
                     break;
                 case 'name_desc':
                     $query->orderBy('name', 'desc');
+                    break;
+                case 'stock_asc':
+                    $query->orderBy('stock', 'asc');
+                    break;
+                case 'stock_desc':
+                    $query->orderBy('stock', 'desc');
                     break;
                 case 'buy_price_asc':
                     $query->orderBy('buy_price', 'asc');

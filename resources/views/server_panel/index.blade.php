@@ -170,21 +170,27 @@
 @endpush
 
 @section('content')
-<div class="mb-6 flex justify-between items-center">
+<div class="mb-6 flex flex-wrap justify-between items-center gap-4">
     <div>
         <p class="text-secondary">Informasi kondisi hardware dan sistem secara real-time.</p>
-        <div class="mt-2">
+        <div class="mt-2 flex flex-wrap gap-2">
             <span class="system-info-badge badge-os"><i class="fas fa-server mr-1"></i> OS: {{ $system['os'] }}</span>
             <span class="system-info-badge" id="core-count-badge"><i class="fas fa-microchip mr-1"></i> Cores: {{ $cpu_cores ?? '?' }}</span>
+            <span class="system-info-badge"><i class="fab fa-php mr-1"></i> PHP {{ $system['php_version'] ?? PHP_VERSION }}</span>
             @if($system['is_docker'])
-                <span class="system-info-badge badge-docker"><i class="fab fa-docker mr-1"></i> Running in Docker</span>
+                <span class="system-info-badge badge-docker"><i class="fab fa-docker mr-1"></i> Container / Docker</span>
             @endif
             <span class="system-info-badge"><i class="fas fa-desktop mr-1"></i> {{ $system['hostname'] }}</span>
         </div>
     </div>
-    <div class="flex items-center">
-        <span class="realtime-indicator"></span>
-        <span class="text-sm font-medium text-gray-600">Updated: {{ now()->format('H:i:s') }}</span>
+    <div class="flex items-center gap-3">
+        <div class="flex items-center">
+            <span class="realtime-indicator" id="realtime-dot"></span>
+            <span class="text-sm font-medium text-gray-600 dark:text-gray-300" id="metrics-updated-time">Updated: {{ now()->format('H:i:s') }}</span>
+        </div>
+        <button type="button" onclick="refreshMetrics(true)" id="btn-refresh-metrics" class="btn btn-secondary py-1.5 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-sm">
+            <i class="fas fa-sync-alt" id="refresh-icon"></i> Refresh
+        </button>
     </div>
 </div>
 
@@ -200,8 +206,8 @@
             <div class="progress-bar cpu" id="cpu-bar" style="width: {{ $cpu }}%"></div>
         </div>
         <div class="metric-details">
-            <span>Load Average</span>
-            <span>Real-time</span>
+            <span>Processor Load</span>
+            <span>Real-time ({{ $cpu_cores }} Cores)</span>
         </div>
     </div>
 
@@ -209,15 +215,15 @@
     <div class="metric-card">
         <div class="metric-header">
             <div class="metric-title"><i class="fas fa-memory"></i> Memory (RAM)</div>
-            <span class="badge-docker" style="padding: 2px 8px; border-radius: 4px; font-size: 10px;">{{ $ram['percentage'] }}%</span>
+            <span id="ram-percent-badge" class="badge-docker" style="padding: 2px 8px; border-radius: 4px; font-size: 10px;">{{ $ram['percentage'] }}%</span>
         </div>
         <div class="metric-value" id="ram-value">{{ $ram['percentage'] }}%</div>
         <div class="progress-container">
             <div class="progress-bar ram" id="ram-bar" style="width: {{ $ram['percentage'] }}%"></div>
         </div>
         <div class="metric-details">
-            <span>Used: {{ number_format($ram['used'] / 1024 / 1024 / 1024, 2) }} GB</span>
-            <span>Total: {{ number_format($ram['total'] / 1024 / 1024 / 1024, 2) }} GB</span>
+            <span id="ram-used-text">Used: {{ number_format($ram['used'] / 1024 / 1024 / 1024, 2) }} GB</span>
+            <span id="ram-total-text">Total: {{ number_format($ram['total'] / 1024 / 1024 / 1024, 2) }} GB</span>
         </div>
     </div>
 
@@ -225,15 +231,15 @@
     <div class="metric-card">
         <div class="metric-header">
             <div class="metric-title"><i class="fas fa-hdd"></i> Disk Storage</div>
-            <span class="badge-os" style="padding: 2px 8px; border-radius: 4px; font-size: 10px; background: #d1fae5; color: #065f46;">{{ $disk['percentage'] }}%</span>
+            <span id="disk-percent-badge" class="badge-os" style="padding: 2px 8px; border-radius: 4px; font-size: 10px; background: #d1fae5; color: #065f46;">{{ $disk['percentage'] }}%</span>
         </div>
         <div class="metric-value" id="disk-value">{{ $disk['percentage'] }}%</div>
         <div class="progress-container">
             <div class="progress-bar disk" id="disk-bar" style="width: {{ $disk['percentage'] }}%"></div>
         </div>
         <div class="metric-details">
-            <span>Used: {{ number_format($disk['used'] / 1024 / 1024 / 1024, 2) }} GB</span>
-            <span>Total: {{ number_format($disk['total'] / 1024 / 1024 / 1024, 2) }} GB</span>
+            <span id="disk-used-text">Used: {{ number_format($disk['used'] / 1024 / 1024 / 1024, 2) }} GB</span>
+            <span id="disk-total-text">Total: {{ number_format($disk['total'] / 1024 / 1024 / 1024, 2) }} GB</span>
         </div>
     </div>
 </div>
@@ -244,8 +250,8 @@
     </div>
     
     <div class="process-tabs">
-        <div class="process-tab active" onclick="showTab('internal')">Internal Apps ({{ count($processes['internal']) }})</div>
-        <div class="process-tab" onclick="showTab('sql')">SQL Servers ({{ count($processes['sql']) }})</div>
+        <div class="process-tab active" id="tab-btn-internal" onclick="showTab('internal')">Internal Apps (<span id="count-internal">{{ count($processes['internal']) }}</span>)</div>
+        <div class="process-tab" id="tab-btn-sql" onclick="showTab('sql')">SQL Servers (<span id="count-sql">{{ count($processes['sql']) }}</span>)</div>
     </div>
 
     <div id="tab-internal" class="tab-content">
@@ -259,7 +265,7 @@
                         <th>Status</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="tbody-internal">
                     @foreach($processes['internal'] as $proc)
                     <tr>
                         <td>{{ $proc['pid'] }}</td>
@@ -287,7 +293,7 @@
                         <th>Status</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="tbody-sql">
                     @foreach($processes['sql'] as $proc)
                     <tr>
                         <td>{{ $proc['pid'] }}</td>
@@ -303,35 +309,46 @@
             </table>
         </div>
     </div>
-
-    </div>
 </div>
 @endsection
 
 @push('scripts')
 <script>
     function showTab(tabId) {
-        // Update tabs
         document.querySelectorAll('.process-tab').forEach(tab => {
             tab.classList.remove('active');
         });
-        event.currentTarget.classList.add('active');
+        const btn = document.getElementById('tab-btn-' + tabId);
+        if (btn) btn.classList.add('active');
 
-        // Update content
         document.querySelectorAll('.tab-content').forEach(content => {
             content.style.display = 'none';
         });
-        document.getElementById('tab-' + tabId).style.display = 'block';
+        const target = document.getElementById('tab-' + tabId);
+        if (target) target.style.display = 'block';
     }
 
-    // Auto refresh every 5 seconds
-    async function refreshMetrics() {
+    function formatGb(bytes) {
+        return (Number(bytes || 0) / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    }
+
+    function formatMb(bytes) {
+        return (Number(bytes || 0) / 1024 / 1024).toFixed(2) + ' MB';
+    }
+
+    async function refreshMetrics(force = false) {
+        const icon = document.getElementById('refresh-icon');
+        if (force && icon) icon.classList.add('fa-spin');
+
         try {
-            const response = await fetch('{{ route("server-panel.api") }}');
+            const url = '{{ route("server-panel.api") }}' + (force ? '?refresh=1' : '');
+            const response = await fetch(url, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+            });
             if (!response.ok) return;
             const data = await response.json();
 
-            // Update UI
+            // Update CPU
             document.getElementById('cpu-value').innerText = data.cpu + '%';
             document.getElementById('cpu-bar').style.width = data.cpu + '%';
             document.getElementById('cpu-percent-badge').innerText = data.cpu + '%';
@@ -340,18 +357,75 @@
                 document.getElementById('core-count-badge').innerHTML = '<i class="fas fa-microchip mr-1"></i> Cores: ' + data.cpu_cores;
             }
 
-            document.getElementById('ram-value').innerText = data.ram.percentage + '%';
-            document.getElementById('ram-bar').style.width = data.ram.percentage + '%';
+            // Update RAM
+            if (data.ram) {
+                document.getElementById('ram-value').innerText = data.ram.percentage + '%';
+                document.getElementById('ram-bar').style.width = data.ram.percentage + '%';
+                document.getElementById('ram-percent-badge').innerText = data.ram.percentage + '%';
+                document.getElementById('ram-used-text').innerText = 'Used: ' + formatGb(data.ram.used);
+                document.getElementById('ram-total-text').innerText = 'Total: ' + formatGb(data.ram.total);
+            }
 
-            document.getElementById('disk-value').innerText = data.disk.percentage + '%';
-            document.getElementById('disk-bar').style.width = data.disk.percentage + '%';
-            
-            // Note: refreshing tables is more complex, just refresh the whole page or keep it simple
+            // Update Disk
+            if (data.disk) {
+                document.getElementById('disk-value').innerText = data.disk.percentage + '%';
+                document.getElementById('disk-bar').style.width = data.disk.percentage + '%';
+                document.getElementById('disk-percent-badge').innerText = data.disk.percentage + '%';
+                document.getElementById('disk-used-text').innerText = 'Used: ' + formatGb(data.disk.used);
+                document.getElementById('disk-total-text').innerText = 'Total: ' + formatGb(data.disk.total);
+            }
+
+            // Update Processes
+            if (data.processes) {
+                const internalList = data.processes.internal || [];
+                const sqlList = data.processes.sql || [];
+
+                document.getElementById('count-internal').innerText = internalList.length;
+                document.getElementById('count-sql').innerText = sqlList.length;
+
+                const tbodyInternal = document.getElementById('tbody-internal');
+                if (tbodyInternal) {
+                    if (internalList.length === 0) {
+                        tbodyInternal.innerHTML = '<tr><td colspan="4" class="text-center">No internal apps detected.</td></tr>';
+                    } else {
+                        tbodyInternal.innerHTML = internalList.map(p => `
+                            <tr>
+                                <td>${p.pid}</td>
+                                <td><span class="font-semibold">${p.name}</span></td>
+                                <td>${formatMb(p.memory)}</td>
+                                <td><span class="text-success"><i class="fas fa-check-circle"></i> Running</span></td>
+                            </tr>
+                        `).join('');
+                    }
+                }
+
+                const tbodySql = document.getElementById('tbody-sql');
+                if (tbodySql) {
+                    if (sqlList.length === 0) {
+                        tbodySql.innerHTML = '<tr><td colspan="4" class="text-center">No SQL servers detected. Self-hosting sql?</td></tr>';
+                    } else {
+                        tbodySql.innerHTML = sqlList.map(p => `
+                            <tr>
+                                <td>${p.pid}</td>
+                                <td class="font-semibold text-blue-600">${p.name}</td>
+                                <td>${formatMb(p.memory)}</td>
+                                <td><span class="text-success"><i class="fas fa-database"></i> Connected</span></td>
+                            </tr>
+                        `).join('');
+                    }
+                }
+            }
+
+            if (data.updated_at) {
+                document.getElementById('metrics-updated-time').innerText = 'Updated: ' + data.updated_at;
+            }
         } catch (e) {
             console.error('Failed to refresh metrics', e);
+        } finally {
+            if (force && icon) setTimeout(() => icon.classList.remove('fa-spin'), 300);
         }
     }
 
-    setInterval(refreshMetrics, 5000);
+    setInterval(() => refreshMetrics(false), 5000);
 </script>
 @endpush

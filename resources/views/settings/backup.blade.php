@@ -55,21 +55,21 @@
                         <input type="checkbox" name="options[]" value="master" class="w-5 h-5 text-indigo-600 rounded" checked>
                         <div class="ml-4">
                             <span class="block font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">Data Master</span>
-                            <span class="block text-sm text-gray-500">Produk & Kategori</span>
+                            <span class="block text-sm text-gray-500">Produk, Kategori, Paket Studio, Item Stok Paket, &amp; Add-On</span>
                         </div>
                     </label>
                     <label class="flex items-center p-4 border rounded-xl hover:bg-gray-50 transition-colors cursor-pointer group">
                         <input type="checkbox" name="options[]" value="operational" class="w-5 h-5 text-indigo-600 rounded" checked>
                         <div class="ml-4">
-                            <span class="block font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">Data Transaksi</span>
-                            <span class="block text-sm text-gray-500">Riwayat Penjualan, Item, & Booking</span>
+                            <span class="block font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">Data Transaksi &amp; Reservasi</span>
+                            <span class="block text-sm text-gray-500">Riwayat Penjualan (DP/Pelunasan/Margin), Item Transaksi, Booking Studio, &amp; Rincian Add-On</span>
                         </div>
                     </label>
                     <label class="flex items-center p-4 border rounded-xl hover:bg-gray-50 transition-colors cursor-pointer group">
                         <input type="checkbox" name="options[]" value="system" class="w-5 h-5 text-indigo-600 rounded" checked>
                         <div class="ml-4">
-                            <span class="block font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">Data Sistem</span>
-                            <span class="block text-sm text-gray-500">Akun Pengguna & Log Audit</span>
+                            <span class="block font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">Data Sistem &amp; Landing Page</span>
+                            <span class="block text-sm text-gray-500">Akun Pengguna, Konfigurasi Sistem/Landing Page Editor, &amp; Log Audit</span>
                         </div>
                     </label>
                 </div>

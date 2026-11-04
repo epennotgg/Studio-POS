@@ -4,8 +4,8 @@
 @section('page-title', 'Manajemen Karyawan')
 
 @section('header-actions')
-    <a href="{{ route('employee.create') }}" class="btn btn-success">
-        👥 Tambah Karyawan
+    <a href="{{ route('employee.create') }}" class="btn btn-success inline-flex items-center gap-1.5">
+        <i class="fas fa-user-plus"></i> Tambah Karyawan
     </a>
 @endsection
 
@@ -51,12 +51,6 @@
         </div>
     </div>
     <div class="card-body">
-        @if(session('success'))
-        <div class="alert alert-success mb-4">
-            {{ session('success') }}
-        </div>
-        @endif
-        
         @if($employees->count() > 0)
         <div class="table-responsive">
             <table class="table">

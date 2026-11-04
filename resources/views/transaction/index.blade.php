@@ -5,11 +5,11 @@
 
 @section('header-actions')
     <div class="flex gap-2">
-        <button type="button" class="btn btn-warning" onclick="syncProducts()">
+        <button type="button" class="btn btn-warning inline-flex items-center gap-1.5" onclick="syncProducts()">
             <i class="fas fa-sync-alt"></i> <span class="hidden md:inline">Sinkron Data</span>
         </button>
-        <button type="button" class="btn btn-primary" onclick="openModal('productSearchModal')">
-            🔍 Cari Produk
+        <button type="button" class="btn btn-primary inline-flex items-center gap-1.5" onclick="openModal('productSearchModal')">
+            <i class="fas fa-search"></i> Cari Produk
         </button>
     </div>
 @endsection
@@ -421,7 +421,7 @@
 -->
 
 <!-- Transaction Details Modal (Receipt) -->
-<div class="modal" id="transactionDetailsModal">
+<div class="modal" id="transactionDetailsModal" onclick="if(event.target === this) closeTransactionModal()">
     <div class="modal-content" style="max-width: 400px; width: 100%;">
         <div class="modal-header">
             <h3 class="text-lg font-semibold text-gray-900">Struk Transaksi</h3>
@@ -853,6 +853,10 @@
             const data = await response.json();
 
             if (data.success) {
+                // Restore button state
+                checkoutBtn.disabled = false;
+                checkoutBtn.innerHTML = originalText;
+
                 // Clear state & Reset form
                 cart = [];
                 renderCart();

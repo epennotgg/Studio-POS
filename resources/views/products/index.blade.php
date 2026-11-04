@@ -4,14 +4,16 @@
 @section('page-title', 'Manajemen Produk')
 
 @section('header-actions')
-    @if(Auth::user()->role === 'admin')
-    <button type="button" class="btn btn-success" onclick="openModal('createProductModal')">
-        + Tambah Produk
-    </button>
-    @endif
-    <a href="{{ route('transaction.index') }}" class="btn btn-primary">
-        💰 Ke Kasir
-    </a>
+    <div class="flex gap-2">
+        @if(Auth::user()->role === 'admin')
+        <button type="button" class="btn btn-success inline-flex items-center gap-1.5" onclick="openModal('createProductModal')">
+            <i class="fas fa-plus"></i> Tambah Produk
+        </button>
+        @endif
+        <a href="{{ route('transaction.index') }}" class="btn btn-primary inline-flex items-center gap-1.5">
+            <i class="fas fa-cash-register"></i> Ke Kasir
+        </a>
+    </div>
 @endsection
 
 @section('content')
@@ -76,128 +78,168 @@
     </div>
 </div>
 
-<div class="card mb-6">
-        <div class="card-header flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-gray-900">Daftar Produk</h3>
-        <div class="text-sm text-gray-600">
+@php
+    $pSortCol = request('sort', '');
+    $pSortDir = strtolower((string) request('direction', ''));
+
+    // Support legacy sort=name_asc format if present
+    if (!$pSortDir && str_ends_with($pSortCol, '_asc')) {
+        $pSortDir = 'asc';
+        $pSortCol = substr($pSortCol, 0, -4);
+    } elseif (!$pSortDir && str_ends_with($pSortCol, '_desc')) {
+        $pSortDir = 'desc';
+        $pSortCol = substr($pSortCol, 0, -5);
+    }
+
+    $productSortIcon = function($col) use ($pSortCol, $pSortDir) {
+        if ($pSortCol !== $col || !in_array($pSortDir, ['asc', 'desc'])) {
+            return '<i class="fas fa-sort text-gray-400 ml-1"></i>';
+        }
+        return $pSortDir === 'asc'
+            ? '<i class="fas fa-sort-up text-blue-600 ml-1"></i>'
+            : '<i class="fas fa-sort-down text-blue-600 ml-1"></i>';
+    };
+
+    $productSortUrl = function($col) use ($pSortCol, $pSortDir) {
+        // Tri-State: default -> asc -> desc -> default
+        if ($pSortCol !== $col || !in_array($pSortDir, ['asc', 'desc'])) {
+            return request()->fullUrlWithQuery(['sort' => $col, 'direction' => 'asc', 'page' => null]);
+        }
+        if ($pSortDir === 'asc') {
+            return request()->fullUrlWithQuery(['sort' => $col, 'direction' => 'desc', 'page' => null]);
+        }
+        return request()->fullUrlWithQuery(['sort' => null, 'direction' => null, 'page' => null]);
+    };
+@endphp
+
+<div class="card mb-6 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+    <div class="card-header flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Daftar Produk</h3>
+        <div class="text-sm text-gray-600 dark:text-gray-400 font-medium">
             Menampilkan {{ $products->firstItem() ?? 0 }}-{{ $products->lastItem() ?? 0 }} dari {{ $products->total() }} produk
         </div>
     </div>
-    <div class="card-body">
+    <div class="card-body p-0">
         @if($products->count() > 0)
         <div class="table-responsive">
-            <table class="table" id="productsTable">
-                <thead>
+            <table class="table w-full border-collapse" id="productsTable">
+                <thead class="bg-gray-50 dark:bg-gray-700/50">
                     <tr>
-                        <th>
-                            <button type="button" class="sort-btn" data-sort="name" data-direction="{{ request('sort') == 'name_asc' ? 'asc' : (request('sort') == 'name_desc' ? 'desc' : '') }}">
-                                Nama Barang
-                                <span class="sort-icon">
-                                    @if(request('sort') == 'name_asc') ↑
-                                    @elseif(request('sort') == 'name_desc') ↓
-                                    @endif
-                                </span>
-                            </button>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('name') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Nama Barang</span>
+                                {!! $productSortIcon('name') !!}
+                            </a>
                         </th>
-                        <th>Kategori</th>
-                        <th>Stok</th>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('category_id') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Kategori</span>
+                                {!! $productSortIcon('category_id') !!}
+                            </a>
+                        </th>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('stock') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Stok</span>
+                                {!! $productSortIcon('stock') !!}
+                            </a>
+                        </th>
                         @if(Auth::user()->role === 'admin')
-                        <th>
-                            <button type="button" class="sort-btn" data-sort="buy_price" data-direction="{{ request('sort') == 'buy_price_asc' ? 'asc' : (request('sort') == 'buy_price_desc' ? 'desc' : '') }}">
-                                Harga Beli
-                                <span class="sort-icon">
-                                    @if(request('sort') == 'buy_price_asc') ↑
-                                    @elseif(request('sort') == 'buy_price_desc') ↓
-                                    @endif
-                                </span>
-                            </button>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('buy_price') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Harga Beli</span>
+                                {!! $productSortIcon('buy_price') !!}
+                            </a>
                         </th>
                         @endif
-                        <th>
-                            <button type="button" class="sort-btn" data-sort="price_general" data-direction="{{ request('sort') == 'price_general_asc' ? 'asc' : (request('sort') == 'price_general_desc' ? 'desc' : '') }}">
-                                Harga Umum
-                                <span class="sort-icon">
-                                    @if(request('sort') == 'price_general_asc') ↑
-                                    @elseif(request('sort') == 'price_general_desc') ↓
-                                    @endif
-                                </span>
-                            </button>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('price_general') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Harga Umum</span>
+                                {!! $productSortIcon('price_general') !!}
+                            </a>
                         </th>
-                        <th>
-                            <button type="button" class="sort-btn" data-sort="price_agent1" data-direction="{{ request('sort') == 'price_agent1_asc' ? 'asc' : (request('sort') == 'price_agent1_desc' ? 'desc' : '') }}">
-                                Harga Reseller
-                                <span class="sort-icon">
-                                    @if(request('sort') == 'price_agent1_asc') ↑
-                                    @elseif(request('sort') == 'price_agent1_desc') ↓
-                                    @endif
-                                </span>
-                            </button>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('price_agent1') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Harga Reseller</span>
+                                {!! $productSortIcon('price_agent1') !!}
+                            </a>
                         </th>
-                        <th>
-                            <button type="button" class="sort-btn" data-sort="price_agent2" data-direction="{{ request('sort') == 'price_agent2_asc' ? 'asc' : (request('sort') == 'price_agent2_desc' ? 'desc' : '') }}">
-                                Harga Grosir
-                                <span class="sort-icon">
-                                    @if(request('sort') == 'price_agent2_asc') ↑
-                                    @elseif(request('sort') == 'price_agent2_desc') ↓
-                                    @endif
-                                </span>
-                            </button>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-black uppercase text-gray-500 dark:text-gray-400">
+                            <a href="{{ $productSortUrl('price_agent2') }}" class="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+                                <span>Harga Grosir</span>
+                                {!! $productSortIcon('price_agent2') !!}
+                            </a>
                         </th>
                         @if(Auth::user()->role !== 'employee')
-                        <th width="150">Aksi</th>
+                        <th class="whitespace-nowrap px-4 py-3.5 text-center text-xs font-black uppercase text-gray-500 dark:text-gray-400" width="150">Aksi</th>
                         @endif
                     </tr>
                 </thead>
-                <tbody>
+                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($products as $product)
-                    <tr data-product-id="{{ $product->id }}">
-                        <td>
-                            <div class="font-medium">{{ $product->name }}</div>
-                            <div class="text-sm text-gray-600">{{ $product->type_color ?? '-' }}</div>
+                    <tr data-product-id="{{ $product->id }}" class="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
+                        <td class="px-4 py-3.5">
+                            <div class="font-bold text-gray-800 dark:text-gray-100 text-sm">{{ $product->name }}</div>
+                            <div class="text-xs text-gray-500 dark:text-gray-400">{{ $product->type_color ?? '-' }}</div>
                             @if($product->barcode)
-                            <div class="text-xs text-gray-500">Barcode: {{ $product->barcode }}</div>
+                            <div class="text-[11px] text-gray-500">Barcode: {{ $product->barcode }}</div>
                             @endif
                             @php
                                 $authorName = $product->last_edited_by ?? 'System/Deleted';
                             @endphp
-                            <div class="text-xs text-gray-400 mt-1" style="font-size: 10px;">
-                                Dimodif: {!! $authorName === 'System/Deleted' ? '<em>System/Deleted</em>' : $authorName !!} ({{ $product->updated_at->format('d/m/y H:i') }})
+                            <div class="text-[10px] text-blue-500 dark:text-blue-400 italic mt-0.5">
+                                Dimodif: {!! $authorName === 'System/Deleted' ? '<em>System/Deleted</em>' : e($authorName) !!} ({{ $product->updated_at->format('d/m/y H:i') }})
                             </div>
                         </td>
-                        <td>{{ $product->category->name }}</td>
-                        <td>
-                            <span class="font-medium {{ $product->stock_status_class }}">
+                        <td class="px-4 py-3.5 text-sm text-gray-700 dark:text-gray-300">{{ $product->category->name }}</td>
+                        <td class="px-4 py-3.5">
+                            <span class="font-bold text-sm {{ $product->stock_status_class }}">
                                 {{ $product->display_stock }}
                             </span>
                             @if($product->previous_stock !== null)
-                            <div class="text-xs text-gray-400" style="font-size: 10px;">Stok seb.: {{ $product->previous_stock }}</div>
+                            <div class="text-[10px] text-gray-400">Stok seb.: {{ $product->previous_stock }}</div>
                             @endif
                             @if(!$product->isServiceProduct())
                                 @if($product->stock <= 5)
-                                <div class="text-xs text-red-500">Stok rendah!</div>
+                                <div class="text-[11px] font-semibold text-red-500">Stok rendah!</div>
                                 @elseif($product->stock <= 20)
-                                <div class="text-xs text-yellow-500">Stok menipis</div>
+                                <div class="text-[11px] font-semibold text-yellow-500">Stok menipis</div>
                                 @endif
                             @else
-                            <div class="text-xs text-green-500">Stok tak terbatas</div>
+                            <div class="text-[11px] font-semibold text-green-500">Stok tak terbatas</div>
                             @endif
                         </td>
                         @if(Auth::user()->role === 'admin')
-                        <td class="font-medium">Rp {{ number_format($product->buy_price, 0, ',', '.') }}</td>
+                        <td class="px-4 py-3.5 font-semibold text-sm whitespace-nowrap">Rp {{ number_format($product->buy_price, 0, ',', '.') }}</td>
                         @endif
-                        <td class="font-medium">Rp {{ number_format($product->price_general, 0, ',', '.') }}</td>
-                        <td class="font-medium">Rp {{ number_format($product->price_agent1, 0, ',', '.') }}</td>
-                        <td class="font-medium">Rp {{ number_format($product->price_agent2, 0, ',', '.') }}</td>
+                        <td class="px-4 py-3.5 font-bold text-sm text-gray-900 dark:text-gray-100 whitespace-nowrap">Rp {{ number_format($product->price_general, 0, ',', '.') }}</td>
+                        <td class="px-4 py-3.5 font-medium text-sm whitespace-nowrap">
+                            @if($product->price_agent1 > 0)
+                                Rp {{ number_format($product->price_agent1, 0, ',', '.') }}
+                            @else
+                                <span class="text-xs text-gray-400 bg-gray-100 dark:bg-gray-700/60 px-2 py-0.5 rounded font-semibold">Tidak Tersedia</span>
+                            @endif
+                        </td>
+                        <td class="px-4 py-3.5 font-medium text-sm whitespace-nowrap">
+                            @if($product->price_agent2 > 0)
+                                Rp {{ number_format($product->price_agent2, 0, ',', '.') }}
+                            @else
+                                <span class="text-xs text-gray-400 bg-gray-100 dark:bg-gray-700/60 px-2 py-0.5 rounded font-semibold">Tidak Tersedia</span>
+                            @endif
+                        </td>
                         @if(Auth::user()->role !== 'employee')
-                        <td>
-                            <div class="flex gap-2">
-                                <button type="button" class="btn btn-warning text-sm" onclick="editProduct({{ $product->id }})">
-                                    Edit
+                        <td class="px-4 py-3.5 text-center whitespace-nowrap">
+                            <div class="flex items-center justify-center gap-2">
+                                <button type="button" class="btn btn-warning text-xs py-1.5 px-3 rounded-lg font-bold inline-flex items-center gap-1" onclick="editProduct({{ $product->id }})">
+                                    <i class="fas fa-edit"></i> Edit
                                 </button>
-                                <form action="{{ route('products.destroy', $product->id) }}" method="POST" onsubmit="return confirm('Yakin hapus produk ini?')">
+                                @if(Auth::user()->role === 'admin')
+                                <form action="{{ route('products.destroy', $product->id) }}" method="POST" onsubmit="return confirm('Yakin hapus produk ini?')" class="inline">
                                     @csrf @method('DELETE')
-                                    <button type="submit" class="btn btn-danger text-sm">Hapus</button>
+                                    <button type="submit" class="btn btn-danger text-xs py-1.5 px-3 rounded-lg font-bold inline-flex items-center gap-1">
+                                        <i class="fas fa-trash"></i> Hapus
+                                    </button>
                                 </form>
+                                @endif
                             </div>
                         </td>
                         @endif
@@ -207,12 +249,34 @@
             </table>
         </div>
         
-        <div class="mt-6 pagination">
-            {{ $products->links() }}
+        <div class="p-4 border-t border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row justify-between items-center gap-4 text-sm">
+            <div class="text-gray-500 dark:text-gray-400 font-medium">
+                Melihat {{ $products->firstItem() ?? 0 }}-{{ $products->lastItem() ?? 0 }} dari {{ $products->total() }} produk
+            </div>
+            <div class="flex flex-wrap items-center justify-center sm:justify-end gap-3">
+                <form action="{{ route('products.index') }}" method="GET" class="flex items-center gap-1.5">
+                    @foreach(request()->except('page') as $key => $val)
+                        @if(is_array($val))
+                            @foreach($val as $arrayVal)
+                                <input type="hidden" name="{{ $key }}[]" value="{{ $arrayVal }}">
+                            @endforeach
+                        @else
+                            <input type="hidden" name="{{ $key }}" value="{{ $val }}">
+                        @endif
+                    @endforeach
+                    <label for="prodPageInput" class="text-xs font-semibold text-gray-600 dark:text-gray-400">Ke hal:</label>
+                    <input type="number" id="prodPageInput" name="page" min="1" max="{{ $products->lastPage() }}" value="{{ $products->currentPage() }}"
+                           class="w-14 px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-gray-100 text-center font-bold">
+                    <button type="submit" class="btn btn-secondary py-1 px-2.5 text-xs font-bold rounded-lg shadow-sm">Go</button>
+                </form>
+                <div class="pagination">
+                    {{ $products->links() }}
+                </div>
+            </div>
         </div>
         @else
-        <div class="text-center py-8 text-gray-600">
-            <div class="text-4xl mb-2"><i class="fas fa-boxes"></i></div>
+        <div class="text-center py-12 text-gray-600">
+            <div class="text-4xl mb-2 opacity-30"><i class="fas fa-boxes"></i></div>
             <p class="text-lg font-medium mb-2">Tidak ada produk yang ditemukan</p>
             <p class="text-sm">Coba ubah filter pencarian atau tambah produk baru.</p>
             @if(Auth::user()->role === 'admin')

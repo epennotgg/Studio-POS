@@ -329,6 +329,7 @@ p {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 8px;
     padding: 8px 16px;
     border-radius: 6px;
     font-weight: 500;
@@ -337,6 +338,54 @@ p {
     border: none;
     transition: all 0.2s;
     text-decoration: none;
+}
+
+.btn-secondary {
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+}
+
+.btn-secondary:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+
+.dark-mode .btn-secondary {
+    background: #334155;
+    color: #f8fafc;
+    border-color: #475569;
+}
+
+.dark-mode .btn-secondary:hover {
+    background: #475569;
+    color: #ffffff;
+}
+
+/* Global Icon-to-Text Spacing */
+.btn > i:first-child:not(:only-child),
+.tab-btn > i:first-child:not(:only-child),
+.btn-mockup > i:first-child:not(:only-child) {
+    margin-right: 2px;
+}
+
+h1 > i:first-child:not(:only-child),
+h2 > i:first-child:not(:only-child),
+h3 > i:first-child:not(:only-child),
+h4 > i:first-child:not(:only-child),
+label > i:first-child:not(:only-child),
+.form-label > i:first-child:not(:only-child),
+.badge > i:first-child:not(:only-child),
+.badge-status > i:first-child:not(:only-child),
+.category-badge > i:first-child:not(:only-child),
+.custom-badge > i:first-child:not(:only-child) {
+    margin-right: 6px;
+}
+
+th a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .btn-primary {

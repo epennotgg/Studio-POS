@@ -12,8 +12,10 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // Raw SQL to update the ENUM
-        DB::statement("ALTER TABLE users MODIFY COLUMN role ENUM('admin', 'employee', 'staff gudang') NOT NULL DEFAULT 'employee'");
+        // Raw SQL to update the ENUM (skipped on sqlite for local testing)
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            DB::statement("ALTER TABLE users MODIFY COLUMN role ENUM('admin', 'employee', 'staff gudang') NOT NULL DEFAULT 'employee'");
+        }
     }
 
     /**

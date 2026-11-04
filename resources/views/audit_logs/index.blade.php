@@ -168,8 +168,13 @@
                 
                 const bVal = before[key];
                 const aVal = after[key];
+                const formatAuditVal = (v) => {
+                    if (v === null || v === undefined || v === '') return '-';
+                    if (typeof v === 'object') return `<pre class="text-xs whitespace-pre-wrap">${JSON.stringify(v, null, 2)}</pre>`;
+                    return v;
+                };
                 
-                if (bVal !== aVal) {
+                if (JSON.stringify(bVal) !== JSON.stringify(aVal)) {
                     html += `<li class="log-detail-item-change">
                         <div class="log-detail-header">
                              <span class="log-detail-label-mini">${key.replace(/_/g, ' ')}</span>
@@ -178,19 +183,19 @@
                         <div class="log-change-container">
                             <div class="log-change-side">
                                 <span class="log-change-label">Sebelum</span>
-                                <div class="log-value-before">${bVal ?? '-'}</div>
+                                <div class="log-value-before">${formatAuditVal(bVal)}</div>
                             </div>
                             <div class="log-change-arrow"><i class="fas fa-arrow-right"></i></div>
                             <div class="log-change-side">
                                 <span class="log-change-label">Sesudah</span>
-                                <div class="log-value-after">${aVal ?? '-'}</div>
+                                <div class="log-value-after">${formatAuditVal(aVal)}</div>
                             </div>
                         </div>
                     </li>`;
                 } else {
                      html += `<li class="log-detail-item">
                         <div class="log-detail-label">${key.replace(/_/g, ' ')}</div>
-                        <div class="log-detail-value">${aVal ?? '-'}</div>
+                        <div class="log-detail-value">${formatAuditVal(aVal)}</div>
                     </li>`;
                 }
             });

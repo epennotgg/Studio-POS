@@ -102,9 +102,9 @@
     
     <div>
         No: {{ $transaction->invoice_id }}<br>
-        Kasir: {{ $transaction->user->name }}<br>
+        Kasir: {{ $transaction->user->name ?? 'Kasir' }}<br>
         Tgl: {{ $transaction->created_at->format('d/m/Y H:i') }}<br>
-        Plg: {{ $transaction->customer_name ?? 'Umum' }} ({{ ucfirst($transaction->customer_type) }})<br>
+        Plg: {{ $transaction->customer_name ?? 'Umum' }} ({{ ucfirst($transaction->customer_type ?? 'umum') }})<br>
         HP: {{ $transaction->customer_phone ?? '-' }}
     </div>
 
@@ -112,22 +112,27 @@
 
     <table style="width: 100%">
         @foreach($transaction->items as $item)
+        @php
+            $itemPrice = (float) ($item->price_at_transaction ?? $item->price ?? 0);
+            $itemSubtotal = (float) ($item->subtotal ?? 0);
+            $isIncludedItem = ($itemPrice == 0 && $itemSubtotal == 0);
+            $productName = $item->product_name ?? ($item->product?->name ?? 'Booking Studio');
+            $typeColor = $item->product?->type_color ?? null;
+        @endphp
         <tr>
             <td colspan="2">
-                @php
-                    $productName = $item->product_name ?? ($item->product->name ?? 'Booking Studio');
-                    $typeColor = $item->product->type_color ?? null;
-                    if ($typeColor && trim($typeColor) !== '') {
-                        echo $productName . ' - ' . $typeColor;
-                    } else {
-                        echo $productName;
-                    }
-                @endphp
+                {{ $productName }}{{ ($typeColor && trim((string)$typeColor) !== '') ? ' - ' . $typeColor : '' }}
             </td>
         </tr>
         <tr>
-            <td>{{ $item->quantity }} x {{ number_format($item->price_at_transaction, 0, ',', '.') }}</td>
-            <td class="text-right">{{ number_format($item->subtotal, 0, ',', '.') }}</td>
+            <td>{{ $item->quantity }} x {{ number_format($itemPrice, 0, ',', '.') }}</td>
+            <td class="text-right">
+                @if($isIncludedItem)
+                    0 (Included)
+                @else
+                    {{ number_format($itemSubtotal, 0, ',', '.') }}
+                @endif
+            </td>
         </tr>
         @endforeach
     </table>
@@ -135,16 +140,30 @@
     <div class="line"></div>
 
     <div class="text-right">
+        @php
+            $hasDpReceipt = ((float)($transaction->down_payment ?? 0) > 0) || str_starts_with((string)($transaction->invoice_id ?? ''), 'INV-BK-');
+            $dpAmtReceipt = (float)($transaction->down_payment ?? 0);
+            $sisaAmtReceipt = max(0, (float)($transaction->total_amount ?? 0) - $dpAmtReceipt);
+            $dpMethodReceipt = $transaction->payment_method ?: 'Cash';
+            $finalMethodReceipt = $transaction->final_payment_method ?: $dpMethodReceipt;
+        @endphp
         @if($transaction->status == 'pending')
-            <strong>Subtotal: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
-            <strong>DP: Rp {{ number_format($transaction->down_payment, 0, ',', '.') }}</strong><br>
-            <strong>Sisa: Rp {{ number_format($transaction->remaining_amount, 0, ',', '.') }}</strong><br>
+            <strong>Total Tagihan: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
+            <strong>DP ({{ $dpMethodReceipt }}): Rp {{ number_format($dpAmtReceipt, 0, ',', '.') }}</strong><br>
+            <strong>Sisa: Rp {{ number_format($transaction->remaining_amount ?? $sisaAmtReceipt, 0, ',', '.') }}</strong><br>
             <strong>Status: PENDING</strong><br>
+        @elseif($hasDpReceipt)
+            <strong>Total: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
+            <strong>DP ({{ $dpMethodReceipt }}): Rp {{ number_format($dpAmtReceipt, 0, ',', '.') }}</strong><br>
+            @if($sisaAmtReceipt > 0)
+            <strong>Sisa/Pelunasan ({{ $finalMethodReceipt }}): Rp {{ number_format($sisaAmtReceipt, 0, ',', '.') }}</strong><br>
+            @endif
+            <strong>Status: LUNAS</strong><br>
         @else
             <strong>Total: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
             <strong>Status: LUNAS</strong><br>
+            Metode: {{ $dpMethodReceipt }}
         @endif
-        Metode: {{ $transaction->payment_method }}
     </div>
 
     <div class="line"></div>

@@ -10,6 +10,8 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\SynchronizationController;
 use App\Http\Controllers\BookingController;
+use App\Http\Controllers\BookingManagementController;
+use App\Http\Controllers\LandingPageEditorController;
 use App\Http\Middleware\AdminMiddleware;
 use App\Http\Controllers\ServerPanelController;
 
@@ -80,9 +82,32 @@ Route::middleware('auth')->group(function () {
         
         Route::get('/audit-logs', [\App\Http\Controllers\AuditLogController::class, 'index'])->name('audit_logs.index');
         
-        // Server Panel - Restricted to username 'admin'
+        // Server Panel - Admin
         Route::get('/server-panel', [ServerPanelController::class, 'index'])->name('server-panel.index');
         Route::get('/api/server-metrics', [ServerPanelController::class, 'getMetrics'])->name('server-panel.api');
+        
+        // Booking Management Hub (Harga Paket & Add-on) - Admin
+        Route::get('/booking-management', [BookingManagementController::class, 'index'])->name('booking-management.index');
+        Route::put('/booking-management/packages/{package}', [BookingManagementController::class, 'updatePackage'])->name('booking.management.packages.update');
+        Route::put('/booking-management/packages-bulk', [BookingManagementController::class, 'bulkUpdatePackages'])->name('booking.management.packages.bulk');
+        Route::post('/booking-management/addons', [BookingManagementController::class, 'storeAddon'])->name('booking.management.addons.store');
+        Route::put('/booking-management/addons/{addon}', [BookingManagementController::class, 'updateAddon'])->name('booking.management.addons.update');
+        Route::delete('/booking-management/addons/{addon}', [BookingManagementController::class, 'destroyAddon'])->name('booking.management.addons.destroy');
+
+        // Landing Page Editor (Gallery Manager & Price Syncer) - Admin
+        Route::prefix('landing-editor')->name('landing-editor.')->group(function () {
+            Route::get('/', [LandingPageEditorController::class, 'index'])->name('index');
+            Route::post('/save-all', [LandingPageEditorController::class, 'saveAll'])->name('save-all');
+            Route::post('/gallery/stage-upload', [LandingPageEditorController::class, 'stageUploadPhoto'])->name('gallery.stage');
+            Route::post('/gallery/upload', [LandingPageEditorController::class, 'uploadPhoto'])->name('gallery.upload');
+            Route::delete('/gallery/delete', [LandingPageEditorController::class, 'deletePhoto'])->name('gallery.delete');
+            Route::put('/gallery/reorder', [LandingPageEditorController::class, 'updateGalleryOrder'])->name('gallery.reorder');
+            Route::put('/top3', [LandingPageEditorController::class, 'updateTop3'])->name('top3.update');
+            Route::post('/sync-now', [LandingPageEditorController::class, 'syncNow'])->name('sync-now');
+            Route::put('/settings', [LandingPageEditorController::class, 'updateSettings'])->name('settings.update');
+            Route::post('/push-ftp', [LandingPageEditorController::class, 'pushFtpNow'])->name('push-ftp');
+            Route::get('/export-zip', [LandingPageEditorController::class, 'exportZip'])->name('export-zip');
+        });
         
         // Backup & Restore
         Route::get('/backup', [\App\Http\Controllers\BackupController::class, 'index'])->name('backup.index');

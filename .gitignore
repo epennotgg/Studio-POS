@@ -13,6 +13,7 @@ composer.phar
 /public/build/
 /public/hot
 /public/storage
+/public/landing-assets/
 /storage/*.key
 /storage/pail
 /storage/logs/*.log
@@ -89,9 +90,25 @@ bootstrap/cache/*
 .env.*
 !.env.example
 
-# Backup files
+# Backup & temporary files
 *.backup
 *.bak
+*.bak.*
+*.old
+*.orig
+*.tmp
+cj.txt
+*.py
+*.pyc
+__pycache__/
+
+# Laravel storage temp & archives
+/storage/app/temp_*
+/storage/app/temp/
+/storage/app/backups/*
+!/storage/app/backups/.gitignore
+/storage/app/landing_page_build/*
+!/storage/app/landing_page_build/.gitignore
 
 # Log files
 *.log

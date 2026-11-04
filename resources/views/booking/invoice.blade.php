@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Invoice Booking - {{ $booking->booking_code }}</title>
+    <link rel="stylesheet" href="{{ asset('fontawesome/css/all.min.css') }}">
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -15,215 +16,301 @@
             max-width: 800px;
             margin: 0 auto;
             background: white;
-            padding: 30px;
-            border-radius: 10px;
-            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            position: relative;
+            overflow: hidden;
+        }
+        .invoice-container::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 8px;
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
         }
         .header {
             text-align: center;
             margin-bottom: 30px;
-            padding-bottom: 20px;
-            border-bottom: 2px solid #007bff;
+            padding-bottom: 25px;
+            border-bottom: 2px dashed #e2e8f0;
         }
         .header h1 {
-            color: #007bff;
-            margin: 0;
+            color: #1e293b;
+            margin: 0 0 5px 0;
+            font-size: 28px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
         }
         .header p {
-            color: #6c757d;
+            color: #64748b;
             margin: 5px 0;
+            font-size: 14px;
         }
         .booking-info {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
-            gap: 20px;
-            margin-bottom: 30px;
+            gap: 25px;
+            margin-bottom: 35px;
         }
         .info-box {
-            background: #f8f9fa;
-            padding: 15px;
-            border-radius: 5px;
-            border-left: 4px solid #007bff;
+            background: #f8fafc;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #3b82f6;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
         }
         .info-box h3 {
-            margin: 0 0 10px 0;
-            color: #495057;
-            font-size: 16px;
+            margin: 0 0 12px 0;
+            color: #0f172a;
+            font-size: 15px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
         .info-box p {
-            margin: 5px 0;
-            color: #212529;
+            margin: 8px 0;
+            color: #334155;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .info-box p strong {
+            color: #475569;
         }
         .price-details {
-            background: #e9ecef;
-            padding: 20px;
-            border-radius: 5px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            padding: 25px;
+            border-radius: 8px;
             margin-bottom: 30px;
         }
         .price-row {
             display: flex;
             justify-content: space-between;
-            padding: 10px 0;
-            border-bottom: 1px solid #dee2e6;
+            padding: 12px 0;
+            border-bottom: 1px solid #f1f5f9;
+            font-size: 15px;
+            color: #334155;
         }
         .price-row.total {
-            font-weight: bold;
+            font-weight: 800;
             font-size: 18px;
             border-bottom: none;
-            color: #007bff;
+            color: #0f172a;
+            border-top: 2px solid #cbd5e1;
+            padding-top: 15px;
+            margin-top: 5px;
         }
         .footer {
             text-align: center;
             margin-top: 40px;
             padding-top: 20px;
-            border-top: 1px solid #dee2e6;
-            color: #6c757d;
+            color: #64748b;
+            font-size: 13px;
         }
         .status-badge {
             display: inline-block;
-            padding: 5px 15px;
+            padding: 6px 16px;
             border-radius: 20px;
-            font-weight: bold;
-            margin-top: 10px;
+            font-weight: 700;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
         }
-        .status-pending { background: #ffc107; color: #212529; }
-        .status-confirmed { background: #17a2b8; color: white; }
-        .status-completed { background: #28a745; color: white; }
-        .status-cancelled { background: #dc3545; color: white; }
+        .status-pending { background: #fef3c7; color: #b45309; }
+        .status-confirmed { background: #dbeafe; color: #1d4ed8; }
+        .status-done, .status-completed { background: #dcfce7; color: #15803d; }
+        .status-cancelled { background: #fee2e2; color: #991b1b; }
+        
         @media print {
-            body { background: white; }
-            .invoice-container { box-shadow: none; }
-            .no-print { display: none; }
+            body { background: white; padding: 0; }
+            .invoice-container { box-shadow: none; border: none; padding: 20px; }
+            .no-print { display: none !important; }
+        }
+
+        .action-container {
+            text-align: center;
+            margin-bottom: 25px;
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+        }
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            text-decoration: none;
+        }
+        .btn-success { background: #10b981; color: white; box-shadow: 0 4px 6px -1px rgba(16, 185, 129, 0.2); }
+        .btn-success:hover { background: #059669; }
+        .btn-secondary { background: #64748b; color: white; box-shadow: 0 4px 6px -1px rgba(100, 116, 139, 0.2); }
+        .btn-secondary:hover { background: #475569; }
+
+        .invoice-watermark-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+            overflow: hidden;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-around;
+            align-content: space-around;
+            opacity: 0.04; 
+            user-select: none;
+        }
+
+        .watermark-item {
+            transform: rotate(-25deg);
+            font-size: 18px;
+            font-weight: 900;
+            color: #000;
+            margin: 30px;
+            white-space: nowrap;
+            text-transform: uppercase;
+        }
+
+        .header, .booking-info, .price-details, .footer {
+            position: relative;
+            z-index: 1;
         }
     </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="{{ asset('js/html2canvas.min.js') }}"></script>
 </head>
 <body>
-    <div class="no-print" style="text-align: center; margin-bottom: 20px;">
-        <button onclick="copyInvoiceToClipboard()" style="padding: 10px 20px; background: #28a745; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: all 0.2s;">
-            📸 Salin Invoice ke Clipboard
+    <div class="no-print action-container">
+        <a href="{{ route('booking.index') }}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> Kembali ke Jadwal
+        </a>
+        <button onclick="copyInvoiceToClipboard()" class="btn btn-success">
+            <i class="fas fa-camera"></i> Salin Invoice ke Clipboard
         </button>
     </div>
 
-    <div class="invoice-container">
+    @php
+        $storeName = 'DTHREE STUDIO';
+        $storeAddress = 'Jl. Rajawali Km. 3.5';
+        $storePhone = '0852-5205-9520';
+        $categoryName = $booking->studio_category_label ?? ($booking->category ? $booking->category->name : 'Studio Session');
+        $packageName = $booking->package_type ?? ($booking->is_custom ? 'Custom Package' : ($booking->package ? $booking->package->name : 'Package'));
+        $packagePrice = $booking->base_package_price > 0 ? $booking->base_package_price : ($booking->total_amount - $booking->additional_charge);
+    @endphp
+
+    <div class="invoice-container" id="capture-area">
+        <div class="invoice-watermark-overlay">
+            @for($i = 0; $i < 40; $i++)
+                <div class="watermark-item">{{ $storeName }}</div>
+            @endfor
+        </div>
         <div class="header">
-            <h1>DTHREE STUDIO</h1>
-            <p>Booking Code: <strong>{{ $booking->booking_code }}</strong></p>
-            <p>Tanggal Cetak: {{ now()->format('d/m/Y H:i') }}</p>
+            <h1>{{ $storeName }}</h1>
+            <p>{{ $storeAddress }} | Telp/WA: {{ $storePhone }}</p>
+            <p style="margin-top:15px;">Kode Booking: <strong style="color: #1e293b; font-size: 16px;">{{ $booking->booking_code }}</strong></p>
+            <p>Dicetak Pada: {{ now()->format('d M Y - H:i') }}</p>
         </div>
 
         <div class="booking-info">
             <div class="info-box">
-                <h3>Informasi Pelanggan</h3>
-                <p><strong>Nama:</strong> {{ $booking->customer_name }}</p>
-                <p><strong>WhatsApp:</strong> {{ $booking->customer_phone }}</p>
-                <p><strong>Jumlah Orang:</strong> {{ $booking->number_of_people }} orang</p>
+                <h3><i class="fas fa-user text-blue-500 mr-2"></i> Info Pelanggan</h3>
+                <p><strong>Nama</strong> <span>{{ $booking->customer_name }}</span></p>
+                <p><strong>Kontak</strong> <span>{{ $booking->customer_phone ?: '-' }}</span></p>
             </div>
             
             <div class="info-box">
-                <h3>Informasi Booking</h3>
-                <p><strong>Kategori:</strong> {{ $booking->studio_category_label }}</p>
-                <p><strong>Paket:</strong> {{ $booking->package_type }}</p>
-                <p><strong>Tanggal:</strong> {{ $booking->booking_date->format('d/m/Y H:i') }}</p>
-                <p><strong>Metode Pembayaran:</strong> {{ $booking->payment_method_label }}</p>
+                <h3><i class="fas fa-calendar-check text-blue-500 mr-2"></i> Jadwal Reservasi</h3>
+                <p><strong>Tanggal</strong> <span>{{ $booking->booking_date->format('d F Y') }}</span></p>
+                <p><strong>Waktu</strong> <span>{{ $booking->booking_date->format('H:i') }} WIB</span></p>
+                <p><strong>Jumlah Orang</strong> <span>{{ $booking->number_of_people }} orang</span></p>
             </div>
             
             <div class="info-box">
-                <h3>Status Booking</h3>
-                <p><strong>Status:</strong> 
+                <h3><i class="fas fa-info-circle text-blue-500 mr-2"></i> Rincian Status</h3>
+                <p><strong>Status Terkini</strong> 
                     <span class="status-badge status-{{ $booking->status }}">
-                        {{ $booking->status_label }}
+                        {{ strtoupper($booking->status_label ?? $booking->status) }}
                     </span>
                 </p>
-                <p><strong>Dibuat Oleh:</strong> {{ $booking->user->name }}</p>
-                <p><strong>Tanggal Dibuat:</strong> {{ $booking->created_at->format('d/m/Y H:i') }}</p>
+                <p><strong>Metode Bayar DP</strong> <span>{{ $booking->payment_method_label ?? $booking->payment_method }}</span></p>
             </div>
             
-            <div class="info-box">
-                <h3>Catatan</h3>
-                <p>{{ $booking->notes ?: 'Tidak ada catatan' }}</p>
+            <div class="info-box" style="background: #fcf8e3; border-left-color: #f6c23e;">
+                <h3><i class="fas fa-sticky-note text-yellow-500 mr-2"></i> Catatan Khusus</h3>
+                <div style="font-size: 13px; color: #5c5c5c; line-height: 1.5; margin-top: 8px;">
+                    {{ $booking->notes ?: 'TIDAK ADA CATATAN TAMBAHAN' }}
+                </div>
             </div>
         </div>
 
         <div class="price-details">
-            <h2 style="text-align: center; margin-bottom: 20px; color: #495057;">Rincian Pembayaran</h2>
+            <h3 style="margin-top:0; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 15px; color: #0f172a; text-transform: uppercase; font-size: 14px; letter-spacing: 1px;">
+                <i class="fas fa-receipt mr-2 text-gray-400"></i> Rincian Tagihan
+            </h3>
             
-            <!-- Item Booking -->
-            <div class="price-row" style="border-bottom: 2px solid #007bff; padding-bottom: 10px; margin-bottom: 10px;">
-                <span><strong>Item Booking:</strong></span>
-                <span><strong>Qty: 1</strong></span>
+            <div class="price-row" style="background:#f8fafc; padding: 10px 15px; border-radius: 6px; margin-bottom: 10px;">
+                <span style="font-weight: 600; color: #3b82f6;">Kategori: {{ $categoryName }}</span>
             </div>
             
             <div class="price-row">
-                <span>{{ $booking->studio_category_label }} - {{ $booking->package_type }}</span>
-                <span>Rp {{ number_format($booking->base_package_price, 0, ',', '.') }}</span>
+                <span>Paket: {{ $packageName }}</span>
+                <span>Rp {{ number_format($packagePrice, 0, ',', '.') }}</span>
             </div>
-            
-            @if($booking->additional_charge > 0)
-            <div class="price-row" style="color: #dc3545;">
-                <span>Tambahan Orang ({{ $booking->number_of_people > 15 ? $booking->number_of_people - 15 : 0 }} orang × Rp 50.000)</span>
-                <span>Rp {{ number_format($booking->additional_charge, 0, ',', '.') }}</span>
-            </div>
+
+            @if($booking->relationLoaded('addonDetails') && $booking->addonDetails->count() > 0)
+                @foreach($booking->addonDetails as $addonDetail)
+                    <div class="price-row" style="color: #7c3aed;">
+                        <span>+ Add-on: {{ $addonDetail->name }} ({{ $addonDetail->quantity }}x @ Rp {{ number_format($addonDetail->price, 0, ',', '.') }})</span>
+                        <span>Rp {{ number_format($addonDetail->subtotal, 0, ',', '.') }}</span>
+                    </div>
+                @endforeach
+            @elseif($booking->additional_charge > 0)
+                <div class="price-row" style="color: #d97706;">
+                    <span>+ Tambahan Orang ({{ $booking->number_of_people > 15 ? $booking->number_of_people - 15 : 1 }} orang)</span>
+                    <span>Rp {{ number_format($booking->additional_charge, 0, ',', '.') }}</span>
+                </div>
             @endif
             
-            <div class="price-row" style="border-top: 2px solid #dee2e6; padding-top: 15px;">
-                <span><strong>Subtotal Paket:</strong></span>
-                <span><strong>Rp {{ number_format($booking->package_price, 0, ',', '.') }}</strong></span>
+            <div class="price-row" style="margin-top: 20px; border-top: 1px dashed #cbd5e1; padding-top: 15px;">
+                <span style="color: #64748b;">Subtotal Keseluruhan:</span>
+                <span style="font-weight: 600;">Rp {{ number_format($booking->total_amount, 0, ',', '.') }}</span>
             </div>
             
-            <div class="price-row">
-                <span>Down Payment (DP):</span>
-                <span>Rp {{ number_format($booking->down_payment, 0, ',', '.') }}</span>
-            </div>
-            
-            <div class="price-row">
-                <span>Sisa Pembayaran:</span>
-                <span>Rp {{ number_format($booking->remaining_amount, 0, ',', '.') }}</span>
+            <div class="price-row" style="color: #10b981; font-weight: 600;">
+                <span>Telah Dibayar (Down Payment):</span>
+                <span>- Rp {{ number_format($booking->down_payment, 0, ',', '.') }}</span>
             </div>
             
             <div class="price-row total">
-                <span>TOTAL AMOUNT (HARGA FULL):</span>
-                <span>Rp {{ number_format($booking->total_amount, 0, ',', '.') }}</span>
+                <span style="color: #ef4444;">SISA PEMBAYARAN:</span>
+                <span style="color: #ef4444;">Rp {{ number_format($booking->remaining_amount ?: ($booking->total_amount - $booking->down_payment), 0, ',', '.') }}</span>
             </div>
-            
-            @if($booking->transaction)
-            <div class="price-row" style="background: #d1ecf1; margin-top: 10px; padding: 10px; border-radius: 5px;">
-                <span><strong>Sudah Dibayar (Transaksi):</strong></span>
-                <span><strong>Rp {{ number_format($booking->total_amount, 0, ',', '.') }}</strong></span>
-            </div>
-            @endif
         </div>
-
-        @if($booking->transaction)
-        <div class="info-box" style="background: #d1ecf1; border-left-color: #0c5460;">
-            <h3>Informasi Transaksi</h3>
-            <p><strong>Invoice Transaksi:</strong> {{ $booking->transaction->invoice_id }}</p>
-            <p><strong>Tanggal Transaksi:</strong> {{ $booking->transaction->created_at->format('d/m/Y H:i') }}</p>
-        </div>
-        @endif
 
         <div class="footer">
-            <p>Terima kasih telah melakukan booking di studio kami.</p>
-            <p>Invoice ini adalah bukti booking yang sah.</p>
-            <p class="no-print">* Invoice ini tidak dapat dicetak langsung dari halaman ini</p>
+            <p style="font-weight: 600; color: #0f172a; font-size: 15px;">Terima kasih telah mempercayakan momen Anda bersama {{ $storeName }}!</p>
+            <p>Tunjukkan invoice ini saat kedatangan sebagai bukti reservasi yang sah.</p>
         </div>
     </div>
 
     <script>
-        // Disable print functionality
         document.addEventListener('keydown', function(e) {
             if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
                 e.preventDefault();
-                alert('Printing is disabled for this invoice.');
+                alert('Pencetakan diblokir. Harap gunakan tombol "Salin Invoice ke Clipboard" untuk mengirim via WhatsApp.');
             }
         });
-        
-        // Disable right-click
-        document.addEventListener('contextmenu', function(e) {
-            e.preventDefault();
-        });
 
-        // Helper untuk download gambar jika copy gagal
         function downloadImage(canvas, filename) {
             const link = document.createElement('a');
             link.download = filename;
@@ -231,23 +318,20 @@
             link.click();
         }
 
-        // Fungsi untuk capture dan copy ke clipboard
         function copyInvoiceToClipboard() {
-            const invoiceElement = document.querySelector('.invoice-container');
+            const invoiceElement = document.getElementById('capture-area');
             const btn = document.querySelector('button[onclick="copyInvoiceToClipboard()"]');
-            const originalText = btn.innerHTML;
+            const originalHTML = btn.innerHTML;
             
-            // Ubah status tombol
-            btn.innerHTML = '⏳ Memproses...';
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memproses...';
             btn.disabled = true;
             btn.style.opacity = '0.7';
-            btn.style.cursor = 'wait';
 
             html2canvas(invoiceElement, {
-                scale: 2, // Resolusi lebih tinggi (2x) agar hasil tajam
-                backgroundColor: '#ffffff', // Pastikan background putih
+                scale: 2,
+                backgroundColor: '#ffffff',
                 logging: false,
-                useCORS: true // Mengizinkan gambar cross-origin jika ada
+                useCORS: true
             }).then(canvas => {
                 canvas.toBlob(blob => {
                     if (navigator.clipboard && navigator.clipboard.write) {
@@ -256,31 +340,28 @@
                             alert('✅ Invoice berhasil disalin ke clipboard! Siap untuk di-paste (Ctrl+V) di WhatsApp.');
                         }).catch(err => {
                             console.error('Gagal menyalin:', err);
-                            // Fallback ke download jika gagal copy
-                            downloadImage(canvas, 'Invoice-{{ $booking->booking_code }}.png');
+                            downloadImage(canvas, 'Invoice-Booking-{{ $booking->booking_code }}.png');
                             alert('⚠️ Gagal menyalin otomatis. Gambar telah diunduh ke perangkat Anda.');
                         }).finally(() => {
-                            resetButton(btn, originalText);
+                            resetButton(btn, originalHTML);
                         });
                     } else {
-                        // Fallback jika API tidak didukung (biasanya karena akses via HTTP/IP Address)
-                        downloadImage(canvas, 'Invoice-{{ $booking->booking_code }}.png');
-                        alert('⚠️ Browser membatasi fitur copy otomatis di koneksi ini. Gambar telah diunduh manual.');
-                        resetButton(btn, originalText);
+                        downloadImage(canvas, 'Invoice-Booking-{{ $booking->booking_code }}.png');
+                        alert('⚠️ Browser membatasi fitur copy otomatis. Gambar telah diunduh manual.');
+                        resetButton(btn, originalHTML);
                     }
                 });
             }).catch(err => {
                 console.error('Error rendering:', err);
                 alert('❌ Terjadi kesalahan saat memproses gambar.');
-                resetButton(btn, originalText);
+                resetButton(btn, originalHTML);
             });
         }
 
-        function resetButton(btn, originalText) {
-            btn.innerHTML = originalText;
+        function resetButton(btn, originalHTML) {
+            btn.innerHTML = originalHTML;
             btn.disabled = false;
             btn.style.opacity = '1';
-            btn.style.cursor = 'pointer';
         }
     </script>
 </body>

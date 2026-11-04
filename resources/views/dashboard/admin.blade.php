@@ -93,37 +93,102 @@
         </div>
     </div>
     
-    <!-- Penjualan per Kategori -->
+    <!-- Penjualan per Kategori (2D Pie Chart) -->
     <div class="card">
-        <div class="card-header">
-            <h3 class="text-lg font-semibold text-gray-900">Penjualan per Kategori</h3>
+        <div class="card-header flex items-center justify-between">
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Penjualan per Kategori</h3>
+            <span class="text-xs font-semibold text-gray-500 dark:text-gray-400">7 Hari Terakhir</span>
         </div>
         <div class="card-body">
-            @if($categorySales->count() > 0)
-            <div class="table-responsive">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>Kategori</th>
-                            <th class="text-right">Jumlah</th>
-                            <th class="text-right">Revenue</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($categorySales as $category)
-                        <tr>
-                            <td class="font-medium">{{ $category->category_name }}</td>
-                            <td class="text-right font-medium">{{ $category->total_quantity }}</td>
-                            <td class="text-right font-medium text-green-600">Rp {{ number_format($category->total_revenue, 0, ',', '.') }}</td>
-                        </tr>
+            @php
+                $totalCatRevenue = (float) $categorySales->sum('total_revenue');
+                $pieColors = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f43f5e', '#6366f1'];
+            @endphp
+            @if($categorySales->count() > 0 && $totalCatRevenue > 0)
+            <div class="flex flex-col md:flex-row items-center gap-6">
+                <!-- 2D SVG Pie Chart -->
+                <div class="relative flex-shrink-0 flex items-center justify-center" style="width: 210px; height: 210px;">
+                    <svg viewBox="-1.05 -1.05 2.1 2.1" class="w-full h-full transform -rotate-90 drop-shadow-sm">
+                        @php
+                            $cumulativePercent = 0;
+                        @endphp
+                        @foreach($categorySales as $idx => $category)
+                            @php
+                                $val = (float) $category->total_revenue;
+                                $percent = $totalCatRevenue > 0 ? ($val / $totalCatRevenue) : 0;
+                                $color = $pieColors[$idx % count($pieColors)];
+                                $startX = cos(2 * M_PI * $cumulativePercent);
+                                $startY = sin(2 * M_PI * $cumulativePercent);
+                                $cumulativePercent += $percent;
+                                $endX = cos(2 * M_PI * $cumulativePercent);
+                                $endY = sin(2 * M_PI * $cumulativePercent);
+                                $largeArcFlag = $percent > 0.5 ? 1 : 0;
+                                $pctFormatted = number_format($percent * 100, 1);
+                            @endphp
+                            @if($percent >= 0.9999)
+                                <circle cx="0" cy="0" r="1" fill="{{ $color }}"
+                                    class="hover:brightness-110 transition-all cursor-pointer"
+                                    data-chart-tooltip="1"
+                                    data-chart-period="7 Hari Terakhir"
+                                    data-chart-label="{{ $category->category_name }}"
+                                    data-chart-value="Rp {{ number_format($val, 0, ',', '.') }}"
+                                    data-chart-pct="{{ $pctFormatted }}%"
+                                    data-chart-extra="{{ $category->total_quantity }} item terjual"
+                                    data-chart-color="{{ $color }}">
+                                    <title>{{ $category->category_name }}: Rp {{ number_format($val, 0, ',', '.') }} ({{ $pctFormatted }}%)</title>
+                                </circle>
+                            @elseif($percent > 0)
+                                <path d="M 0 0 L {{ $startX }} {{ $startY }} A 1 1 0 {{ $largeArcFlag }} 1 {{ $endX }} {{ $endY }} Z"
+                                      fill="{{ $color }}"
+                                      stroke="#ffffff"
+                                      stroke-width="0.02"
+                                      class="transition-all duration-200 hover:brightness-110 cursor-pointer"
+                                      data-chart-tooltip="1"
+                                      data-chart-period="7 Hari Terakhir"
+                                      data-chart-label="{{ $category->category_name }}"
+                                      data-chart-value="Rp {{ number_format($val, 0, ',', '.') }}"
+                                      data-chart-pct="{{ $pctFormatted }}%"
+                                      data-chart-extra="{{ $category->total_quantity }} item terjual"
+                                      data-chart-color="{{ $color }}">
+                                    <title>{{ $category->category_name }}: Rp {{ number_format($val, 0, ',', '.') }} ({{ $pctFormatted }}%)</title>
+                                </path>
+                            @endif
                         @endforeach
-                    </tbody>
-                </table>
+                    </svg>
+                </div>
+
+                <!-- Legend & Percentage Breakdown -->
+                <div class="flex-1 w-full space-y-2.5">
+                    @foreach($categorySales as $idx => $category)
+                        @php
+                            $val = (float) $category->total_revenue;
+                            $pct = $totalCatRevenue > 0 ? ($val / $totalCatRevenue) * 100 : 0;
+                            $color = $pieColors[$idx % count($pieColors)];
+                        @endphp
+                        <div class="p-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700/60 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-3.5 h-3.5 rounded-full flex-shrink-0 shadow-sm" style="background-color: {{ $color }};"></span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-gray-800 dark:text-gray-100 truncate">{{ $category->category_name }}</div>
+                                    <div class="text-[11px] text-gray-500 dark:text-gray-400">{{ $category->total_quantity }} item terjual</div>
+                                </div>
+                            </div>
+                            <div class="text-right flex-shrink-0">
+                                <div class="text-xs font-extrabold text-gray-900 dark:text-gray-100">
+                                    {{ number_format($pct, 1) }}%
+                                </div>
+                                <div class="text-[11px] font-semibold text-green-600 dark:text-green-400">
+                                    Rp {{ number_format($val, 0, ',', '.') }}
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
             </div>
             @else
             <div class="text-center py-8 text-gray-600">
-                <div class="text-4xl mb-2"><i class="fas fa-chart-bar"></i></div>
-                <p>Belum ada penjualan minggu ini.</p>
+                <div class="text-4xl mb-2"><i class="fas fa-chart-pie"></i></div>
+                <p>Belum ada penjualan 7 hari terakhir.</p>
             </div>
             @endif
         </div>

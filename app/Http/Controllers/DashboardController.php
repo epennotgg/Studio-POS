@@ -17,8 +17,8 @@ class DashboardController extends Controller
     {
         $user = Auth::user();
         $today = Carbon::today();
-        $startOfWeek = Carbon::now()->startOfWeek();
-        $endOfWeek = Carbon::now()->endOfWeek();
+        $startOfWeek = Carbon::now()->subDays(7)->startOfDay();
+        $endOfWeek = Carbon::now()->endOfDay();
 
         // Jumlah order hari ini (hanya transaksi user ini, yang tidak dibatalkan)
         $todayOrders = Transaction::where('user_id', $user->id)
@@ -68,8 +68,8 @@ class DashboardController extends Controller
     public function adminDashboard()
     {
         $today = Carbon::today();
-        $startOfWeek = Carbon::now()->startOfWeek();
-        $endOfWeek = Carbon::now()->endOfWeek();
+        $startOfWeek = Carbon::now()->subDays(7)->startOfDay();
+        $endOfWeek = Carbon::now()->endOfDay();
 
         // Jumlah order hari ini (semua transaksi yang tidak dibatalkan)
         $todayOrders = Transaction::whereDate('created_at', $today)
@@ -134,11 +134,30 @@ class DashboardController extends Controller
                 DB::raw('SUM(transaction_items.quantity) as total_quantity'),
                 DB::raw('SUM(transaction_items.subtotal) as total_revenue')
             )
-            ->whereBetween('transaction_items.created_at', [$startOfWeek, $endOfWeek])
+            ->whereBetween('transactions.created_at', [$startOfWeek, $endOfWeek])
             ->where('transactions.status', '!=', 'cancelled')
             ->groupBy('categories.id', 'categories.name')
+            ->havingRaw('SUM(transaction_items.subtotal) > 0')
             ->orderBy('total_revenue', 'desc')
             ->get();
+
+        // Tambahkan juga kontribusi Booking Studio (product_id null) jika ada
+        $bookingSales = DB::table('transaction_items')
+            ->join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
+            ->whereNull('transaction_items.product_id')
+            ->whereBetween('transactions.created_at', [$startOfWeek, $endOfWeek])
+            ->where('transactions.status', '!=', 'cancelled')
+            ->select(
+                DB::raw("'Booking Studio' as category_name"),
+                DB::raw('SUM(transaction_items.quantity) as total_quantity'),
+                DB::raw('SUM(transaction_items.subtotal) as total_revenue')
+            )
+            ->first();
+
+        if ($bookingSales && (float) $bookingSales->total_revenue > 0) {
+            $categorySales->push($bookingSales);
+            $categorySales = $categorySales->sortByDesc('total_revenue')->values();
+        }
 
         return view('dashboard.admin', compact(
             'todayOrders',
