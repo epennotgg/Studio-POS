@@ -972,15 +972,24 @@ HTML;
         $previewAssetDir = $this->getPublicPreviewAssetPath();
         $repoAssetDir = $this->getLocalRepoPath() . DIRECTORY_SEPARATOR . 'asset';
 
+        if (!File::isDirectory($buildAssetDir)) {
+            File::makeDirectory($buildAssetDir, 0755, true, true);
+        }
+        if (!File::isDirectory($previewAssetDir)) {
+            File::makeDirectory($previewAssetDir, 0755, true, true);
+        }
+
         $buildTarget = $buildAssetDir . DIRECTORY_SEPARATOR . $filename;
         $file->move($buildAssetDir, $filename);
 
         // Copy to public preview dir
-        File::copy($buildTarget, $previewAssetDir . DIRECTORY_SEPARATOR . $filename);
+        if (File::exists($buildTarget)) {
+            @copy($buildTarget, $previewAssetDir . DIRECTORY_SEPARATOR . $filename);
+        }
 
         // Copy to local landing page repo if exists
         if (File::isDirectory($repoAssetDir) && is_writable($repoAssetDir)) {
-            File::copy($buildTarget, $repoAssetDir . DIRECTORY_SEPARATOR . $filename);
+            @copy($buildTarget, $repoAssetDir . DIRECTORY_SEPARATOR . $filename);
         }
 
         return 'asset/' . $filename;

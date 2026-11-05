@@ -97,6 +97,7 @@ bootstrap/cache/*
 *.old
 *.orig
 *.tmp
+*.zip
 cj.txt
 *.py
 *.pyc

@@ -79,46 +79,102 @@
 </div>
 
 @if(Auth::user()->role === 'admin')
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+    <!-- Ringkasan Statistik Filter Aktif -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-sm font-bold text-gray-800 dark:text-gray-200 uppercase tracking-wider flex items-center gap-1.5">
+                <i class="fas fa-filter text-blue-600 dark:text-blue-400"></i>
+                Ringkasan Statistik (Hasil Filter)
+            </h3>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-200 dark:border-blue-700">
+                <i class="fas fa-calendar-alt mr-1.5 text-[10px]"></i> {{ $filterPeriodLabel ?? 'Bulan Ini' }}
+            </span>
+        </div>
+        @if(!empty($filteredMargin) && $filteredMargin > 0)
+            <div class="text-xs text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded-md border border-gray-200 dark:border-gray-700">
+                Est. Total Margin Keuntungan: <strong class="text-green-600 dark:text-green-400 font-bold ml-1">Rp {{ number_format($filteredMargin, 0, ',', '.') }}</strong>
+            </div>
+        @endif
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 lg:gap-6 mb-6">
         <div class="card">
             <div class="card-body">
-                <h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider">Total Transaksi</h3>
+                <h3 class="text-sm font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">Total Transaksi</h3>
                 <div class="mt-2">
-                    <div class="text-3xl font-bold text-gray-900">{{ $transactions->total() }}</div>
-                    <p class="mt-1 text-sm text-gray-600">Jumlah transaksi ditemukan</p>
+                    <div class="text-3xl font-bold text-gray-900 dark:text-gray-100">{{ $transactions->total() }}</div>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Total invoice sesuai filter</p>
                 </div>
             </div>
         </div>
 
         <div class="card">
             <div class="card-body">
-                <h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider">Total Pendapatan</h3>
+                <h3 class="text-sm font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">Total Pendapatan</h3>
                 <div class="mt-2">
-                    <div class="text-3xl font-bold text-gray-900">Rp
+                    <div class="text-3xl font-bold text-gray-900 dark:text-gray-100">Rp
                         {{ number_format($totalRevenue ?? $transactions->sum('total_amount'), 0, ',', '.') }}</div>
-                    <p class="mt-1 text-sm text-gray-600">Total revenue dari transaksi</p>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Pemasukan (Lunas + DP Pending)</p>
                 </div>
             </div>
         </div>
 
         <div class="card">
             <div class="card-body">
-                <h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider">Rata-rata Transaksi</h3>
+                <h3 class="text-sm font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">Rata-rata Transaksi</h3>
                 <div class="mt-2">
-                    <div class="text-3xl font-bold text-gray-900">Rp
+                    <div class="text-3xl font-bold text-gray-900 dark:text-gray-100">Rp
                         {{ number_format($averageTransaction ?? $transactions->avg('total_amount') ?? 0, 0, ',', '.') }}
                     </div>
-                    <p class="mt-1 text-sm text-gray-600">Rata-rata nilai transaksi</p>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Rata-rata per transaksi valid</p>
                 </div>
             </div>
         </div>
 
         <div class="card">
             <div class="card-body">
-                <h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider">Transaksi Pending</h3>
+                <h3 class="text-sm font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">Transaksi Pending</h3>
                 <div class="mt-2">
-                    <div class="text-3xl font-bold text-yellow-600">{{ $pendingTransactionsCount ?? 0 }}</div>
-                    <p class="mt-1 text-sm text-gray-600">Menunggu pembayaran lunas</p>
+                    <div class="text-3xl font-bold text-yellow-600 dark:text-yellow-400">{{ $pendingTransactionsCount ?? 0 }}</div>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Belum lunas pada filter ini</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-body">
+                <h3 class="text-sm font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">Metode Pembayaran</h3>
+                <div class="mt-2">
+                    <div class="text-3xl font-bold text-gray-900 dark:text-gray-100 flex items-baseline gap-1.5">
+                        <span>{{ ($paymentMethodCounts['Cash'] ?? 0) + ($paymentMethodCounts['Transfer'] ?? 0) + ($paymentMethodCounts['QRIS'] ?? 0) }}</span>
+                        <span class="text-xs font-normal text-gray-500 dark:text-gray-400">kali bayar</span>
+                    </div>
+                    <div class="mt-2 space-y-1 text-xs">
+                        <div class="flex items-center justify-between text-gray-600 dark:text-gray-300">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="inline-block w-2.5 h-2.5 rounded-full shrink-0 bg-green-500" style="background-color: #10b981;"></span> Tunai:
+                            </span>
+                            <span class="font-bold text-gray-800 dark:text-gray-200">
+                                {{ $paymentMethodCounts['Cash'] ?? 0 }} <span class="font-normal text-[11px] text-gray-500 dark:text-gray-400">(Rp {{ number_format($paymentMethodTotals['Cash'] ?? 0, 0, ',', '.') }})</span>
+                            </span>
+                        </div>
+                        <div class="flex items-center justify-between text-gray-600 dark:text-gray-300">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="inline-block w-2.5 h-2.5 rounded-full shrink-0 bg-blue-600" style="background-color: #3b82f6;"></span> Transfer:
+                            </span>
+                            <span class="font-bold text-gray-800 dark:text-gray-200">
+                                {{ $paymentMethodCounts['Transfer'] ?? 0 }} <span class="font-normal text-[11px] text-gray-500 dark:text-gray-400">(Rp {{ number_format($paymentMethodTotals['Transfer'] ?? 0, 0, ',', '.') }})</span>
+                            </span>
+                        </div>
+                        <div class="flex items-center justify-between text-gray-600 dark:text-gray-300">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="inline-block w-2.5 h-2.5 rounded-full shrink-0 bg-amber-500" style="background-color: #f59e0b;"></span> QRIS:
+                            </span>
+                            <span class="font-bold text-gray-800 dark:text-gray-200">
+                                {{ $paymentMethodCounts['QRIS'] ?? 0 }} <span class="font-normal text-[11px] text-gray-500 dark:text-gray-400">(Rp {{ number_format($paymentMethodTotals['QRIS'] ?? 0, 0, ',', '.') }})</span>
+                            </span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

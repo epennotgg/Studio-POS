@@ -538,7 +538,16 @@
             clearTimeout(stepTimer1);
             clearTimeout(stepTimer2);
 
-            const data = await response.json();
+            const rawText = await response.text();
+            let data;
+            try {
+                data = JSON.parse(rawText);
+            } catch (jsonErr) {
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = rawText;
+                const cleanError = tempDiv.textContent.replace(/\s+/g, ' ').trim();
+                throw new Error(cleanError ? `Server Error: ${cleanError}` : 'Respon server tidak valid atau terjadi error PHP.');
+            }
 
             if (!response.ok || !data.success) {
                 let errorMsg = data.message || 'Gagal login atau mengambil asset dari server FTP.';
@@ -566,7 +575,7 @@
             hasUnsavedChanges = false;
 
             setTimeout(() => {
-                window.location.href = "{{ route('landing-editor.index') }}";
+                window.location.href = "{{ Route::has('landing-editor.index') ? route('landing-editor.index') : url('/landing-editor') }}";
             }, 600);
         } catch (err) {
             clearTimeout(stepTimer1);
@@ -774,18 +783,37 @@
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Memuat...</span>';
 
         try {
-            const response = await fetch("{{ route('landing-editor.gallery.stage') }}", {
+            const stageUrl = "{{ Route::has('landing-editor.gallery.stage') ? route('landing-editor.gallery.stage') : url('/landing-editor/gallery/stage-upload') }}";
+            const response = await fetch(stageUrl, {
                 method: 'POST',
                 headers: {
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                    'Accept': 'application/json'
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
                 },
                 body: formData
             });
 
-            const data = await response.json();
+            const rawText = await response.text();
+            let data;
+            try {
+                data = JSON.parse(rawText);
+            } catch (jsonErr) {
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = rawText;
+                const cleanError = tempDiv.textContent.replace(/\s+/g, ' ').trim();
+                throw new Error(cleanError ? `Server Error: ${cleanError}` : 'Ukuran file foto melebihi batas server atau respon tidak valid.');
+            }
+
             if (!response.ok || !data.success) {
-                throw new Error(data.message || 'Gagal mengunggah foto.');
+                let errorMsg = data.message || 'Gagal mengunggah foto.';
+                if (data.errors) {
+                    const firstErr = Object.values(data.errors)[0];
+                    if (Array.isArray(firstErr) && firstErr.length > 0) {
+                        errorMsg = firstErr[0];
+                    }
+                }
+                throw new Error(errorMsg);
             }
 
             // Append card to Gallery Grid draft

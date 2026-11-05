@@ -86,34 +86,99 @@ class LandingPageEditorController extends Controller
      */
     public function stageUploadPhoto(Request $request, LandingPageSyncService $syncService)
     {
-        $request->validate([
-            'photo' => 'required|image|mimes:jpg,jpeg,png,webp|max:10240',
-            'custom_name' => 'nullable|string|max:60',
-        ]);
+        // 1. Tangani jika ukuran request melebihi batas post_max_size PHP
+        // Pada kondisi ini PHP otomatis mengosongkan $_FILES dan $_POST namun $_SERVER['CONTENT_LENGTH'] terisi
+        if (empty($_FILES) && empty($_POST) && isset($_SERVER['CONTENT_LENGTH']) && (int) $_SERVER['CONTENT_LENGTH'] > 0) {
+            $maxPost = ini_get('post_max_size');
+            $maxUpload = ini_get('upload_max_filesize');
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            return response()->json([
+                'success' => false,
+                'message' => "Ukuran file terlalu besar untuk kapasitas upload server saat ini (post_max_size: {$maxPost}, upload_max_filesize: {$maxUpload}). Silakan gunakan foto yang lebih kecil atau sesuaikan batas di php.ini server.",
+            ], 413);
+        }
 
-        $relativePath = $syncService->uploadGalleryPhoto(
-            $request->file('photo'),
-            $request->input('custom_name')
-        );
+        // 2. Periksa error upload bawaan PHP pada file sebelum proses validasi
+        $photo = $request->file('photo');
+        if ($photo && !$photo->isValid()) {
+            $error = $photo->getError();
+            $maxUpload = ini_get('upload_max_filesize');
+            $errorMsg = match ($error) {
+                UPLOAD_ERR_INI_SIZE => "Ukuran file melebihi batas upload_max_filesize di php.ini server ({$maxUpload}). Silakan gunakan foto yang lebih kecil atau naikkan limit di php.ini.",
+                UPLOAD_ERR_FORM_SIZE => "Ukuran file melebihi batas maksimal formulir.",
+                UPLOAD_ERR_PARTIAL => "File foto hanya berhasil terunggah sebagian. Silakan coba kembali.",
+                UPLOAD_ERR_NO_FILE => "Tidak ada file foto yang dipilih.",
+                UPLOAD_ERR_NO_TMP_DIR => "Folder temporary upload PHP tidak ditemukan di server.",
+                UPLOAD_ERR_CANT_WRITE => "Gagal menulis file foto ke disk server. Periksa hak akses / permission folder.",
+                default => "Gagal mengunggah foto (Kode PHP: {$error}).",
+            };
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            return response()->json([
+                'success' => false,
+                'message' => $errorMsg,
+            ], 422);
+        }
 
-        $filename = basename(str_replace('\\', '/', $relativePath));
+        try {
+            $request->validate([
+                'photo' => 'required|image|mimes:jpg,jpeg,png,webp|max:10240',
+                'custom_name' => 'nullable|string|max:60',
+            ], [
+                'photo.required' => 'Pilih file foto terlebih dahulu.',
+                'photo.image' => 'File yang dipilih harus berupa file gambar valid.',
+                'photo.mimes' => 'Format gambar harus berupa JPG, JPEG, PNG, atau WEBP.',
+                'photo.max' => 'Ukuran foto maksimal adalah 10 MB.',
+            ]);
 
-        AuditLog::create([
-            'user_id' => auth()->id(),
-            'action' => 'landing gallery photo uploaded',
-            'details' => [
+            $relativePath = $syncService->uploadGalleryPhoto(
+                $request->file('photo'),
+                $request->input('custom_name')
+            );
+
+            $filename = basename(str_replace('\\', '/', $relativePath));
+
+            AuditLog::create([
+                'user_id' => auth()->id(),
+                'action' => 'landing gallery photo uploaded',
+                'details' => [
+                    'filename' => $filename,
+                    'relative_path' => $relativePath,
+                    'custom_name' => $request->input('custom_name') ?: '-',
+                ],
+            ]);
+
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+
+            return response()->json([
+                'success' => true,
+                'path' => $relativePath,
                 'filename' => $filename,
-                'relative_path' => $relativePath,
-                'custom_name' => $request->input('custom_name') ?: '-',
-            ],
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'path' => $relativePath,
-            'filename' => $filename,
-            'preview_url' => asset('landing-assets/' . $filename),
-        ]);
+                'preview_url' => asset('landing-assets/' . $filename),
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $ve) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            return response()->json([
+                'success' => false,
+                'message' => $ve->validator->errors()->first() ?: 'Validasi file gagal.',
+                'errors' => $ve->validator->errors()->toArray(),
+            ], 422);
+        } catch (\Throwable $e) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengunggah foto: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
@@ -314,6 +379,9 @@ class LandingPageEditorController extends Controller
         session()->flash('success', $pullResult['message']);
 
         if ($request->expectsJson()) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
             return response()->json($pullResult);
         }
 

@@ -67,25 +67,29 @@
                         <span class="nav-text">Manajemen Karyawan</span>
                     </a>
                     
-                    <a href="{{ route('audit_logs.index') }}" class="nav-item {{ request()->is('audit-logs*') ? 'active' : '' }}">
-                        <span class="nav-icon"><i class="fas fa-clipboard-list"></i></span>
-                        <span class="nav-text">Audit Log</span>
-                    </a>
+                    @if(Route::has('audit_logs.index'))
+                        <a href="{{ route('audit_logs.index') }}" class="nav-item {{ request()->is('audit-logs*') ? 'active' : '' }}">
+                            <span class="nav-icon"><i class="fas fa-clipboard-list"></i></span>
+                            <span class="nav-text">Audit Log</span>
+                        </a>
+                    @endif
 
-                    <a href="{{ route('landing-editor.index') }}" class="nav-item {{ request()->is('landing-editor*') ? 'active' : '' }}">
+                    <a href="{{ Route::has('landing-editor.index') ? route('landing-editor.index') : url('/landing-editor') }}" class="nav-item {{ request()->is('landing-editor*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-globe"></i></span>
                         <span class="nav-text">Landing Page Editor</span>
                     </a>
                     
-                    <a href="{{ route('server-panel.index') }}" class="nav-item {{ request()->is('server-panel*') ? 'active' : '' }}">
+                    <a href="{{ Route::has('server-panel.index') ? route('server-panel.index') : url('/server-panel') }}" class="nav-item {{ request()->is('server-panel*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-server"></i></span>
                         <span class="nav-text">Server Panel</span>
                     </a>
                     
-                    <a href="{{ route('backup.index') }}" class="nav-item {{ request()->is('backup*') ? 'active' : '' }}">
-                        <span class="nav-icon"><i class="fas fa-database"></i></span>
-                        <span class="nav-text">Backup & Restore</span>
-                    </a>
+                    @if(Route::has('backup.index'))
+                        <a href="{{ route('backup.index') }}" class="nav-item {{ request()->is('backup*') ? 'active' : '' }}">
+                            <span class="nav-icon"><i class="fas fa-database"></i></span>
+                            <span class="nav-text">Backup & Restore</span>
+                        </a>
+                    @endif
                 @endif
                 
                 <a href="{{ route('settings.index') }}" class="nav-item {{ request()->is('pengaturan') ? 'active' : '' }}">

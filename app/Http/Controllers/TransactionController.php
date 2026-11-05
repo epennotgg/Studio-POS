@@ -218,10 +218,13 @@ class TransactionController extends Controller
         // Ambil semua transaksi (semua orang dapat melihat riwayat transaksi)
         $query = Transaction::with(['user', 'items.product']);
         
-        // Set default 1-week filter jika tidak ada tanggal yang dipilih
-        if (!$request->has('start_date') && !$request->has('end_date')) {
+        // Set default filter bulan ini jika tidak ada parameter tanggal yang dikirimkan
+        $isFirstLoad = !$request->has('start_date') && !$request->has('end_date');
+        $hasCustomDate = $request->filled('start_date') || $request->filled('end_date');
+
+        if ($isFirstLoad) {
+            $startDate = date('Y-m-01'); // Tanggal 1 bulan ini agar selaras dengan Omset Bulan Ini & Breakdown
             $endDate = date('Y-m-d');
-            $startDate = date('Y-m-d', strtotime('-1 week'));
             
             // Set default dates in request untuk ditampilkan di form
             $request->merge([
@@ -233,19 +236,20 @@ class TransactionController extends Controller
                 $startDate . ' 00:00:00',
                 $endDate . ' 23:59:59'
             ]);
-        } else {
+        } elseif ($hasCustomDate) {
             // Filter berdasarkan tanggal yang dipilih user
-            if ($request->has('start_date') && $request->has('end_date')) {
+            if ($request->filled('start_date') && $request->filled('end_date')) {
                 $query->whereBetween('created_at', [
                     $request->start_date . ' 00:00:00',
                     $request->end_date . ' 23:59:59'
                 ]);
-            } elseif ($request->has('start_date')) {
+            } elseif ($request->filled('start_date')) {
                 $query->whereDate('created_at', '>=', $request->start_date);
-            } elseif ($request->has('end_date')) {
+            } elseif ($request->filled('end_date')) {
                 $query->whereDate('created_at', '<=', $request->end_date);
             }
         }
+        // Catatan: Jika user sengaja mengosongkan start_date & end_date di form, tidak dibatasi tanggal (All Time)
         
         // Filter berdasarkan pencarian (Invoice ID / Nama Pelanggan / No HP)
         if ($request->filled('search')) {
@@ -267,7 +271,42 @@ class TransactionController extends Controller
             $query->where('customer_type', $request->customer_type);
         }
 
-        // Clone query untuk perhitungan revenue sebelum order/pagination
+        // Susun teks label deskriptif periode & filter aktif untuk ditampilkan di header ringkasan
+        $filterDetails = [];
+        if ($request->filled('start_date') && $request->filled('end_date')) {
+            $sFormatted = date('d/m/Y', strtotime($request->start_date));
+            $eFormatted = date('d/m/Y', strtotime($request->end_date));
+            if ($isFirstLoad) {
+                $filterDetails[] = "Bulan Ini ({$sFormatted} - {$eFormatted})";
+            } else {
+                $filterDetails[] = "Periode: {$sFormatted} - {$eFormatted}";
+            }
+        } elseif ($request->filled('start_date')) {
+            $filterDetails[] = "Mulai: " . date('d/m/Y', strtotime($request->start_date));
+        } elseif ($request->filled('end_date')) {
+            $filterDetails[] = "Sampai: " . date('d/m/Y', strtotime($request->end_date));
+        } else {
+            $filterDetails[] = "Semua Tanggal (All-Time)";
+        }
+
+        if ($request->filled('status') && $request->status !== 'all') {
+            $statusLabels = ['paid' => 'Lunas', 'pending' => 'Pending', 'cancelled' => 'Dibatalkan'];
+            $filterDetails[] = "Status: " . ($statusLabels[$request->status] ?? ucfirst($request->status));
+        }
+
+        if ($request->filled('customer_type') && $request->customer_type !== 'all') {
+            $typeLabels = ['umum' => 'Umum', 'agen1' => 'Agen Reseller', 'agen2' => 'Agen Grosir'];
+            $filterDetails[] = "Tipe: " . ($typeLabels[$request->customer_type] ?? ucfirst($request->customer_type));
+        }
+
+        if ($request->filled('search')) {
+            $filterDetails[] = 'Cari: "' . htmlspecialchars(trim($request->search)) . '"';
+        }
+
+        $filterPeriodLabel = implode(' | ', $filterDetails);
+        $isFilterActive = !$isFirstLoad || count($filterDetails) > 1;
+
+        // Clone query untuk perhitungan metrik filter sebelum order/pagination
         $baseFilteredQuery = clone $query;
 
         // Tri-State Sorting: default -> asc -> desc
@@ -283,34 +322,43 @@ class TransactionController extends Controller
         
         $transactions = $query->paginate(20)->withQueryString();
         
-        // Untuk perhitungan revenue, kita perlu menghitung total dari transaksi yang tidak dibatalkan
+        // Perhitungan ringkasan statistik yang 100% mengikuti hasil filter:
+        // Ambil koleksi hasil filter (sebelum pagination)
+        $filteredCollection = (clone $baseFilteredQuery)->get();
+        $validTransactions = $filteredCollection->where('status', '!=', 'cancelled');
+
         // Jika status "pending", input DP sebagai pemasukan
         // Jika status "lunas", input total harga sebagai pemasukan
-        $revenueQuery = clone $baseFilteredQuery;
-        $totalRevenue = $revenueQuery->where('status', '!=', 'cancelled')
-            ->get()
-            ->sum(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            });
+        $totalRevenue = $validTransactions->sum(function($transaction) {
+            if ($transaction->status === 'pending') {
+                return (float) $transaction->down_payment;
+            }
+            return (float) $transaction->total_amount;
+        });
         
-        // Hitung rata-rata transaksi
-        $validTransactions = $revenueQuery->where('status', '!=', 'cancelled')->get();
+        // Hitung rata-rata transaksi pada hasil filter
         $averageTransaction = $validTransactions->count() > 0 
-            ? $validTransactions->avg(function($transaction) {
-                if ($transaction->status === 'pending') {
-                    return $transaction->down_payment;
-                } else {
-                    return $transaction->total_amount;
-                }
-            })
+            ? $totalRevenue / $validTransactions->count() 
             : 0;
         
-        // Hitung jumlah transaksi pending
-        $pendingTransactionsCount = $query->clone()->where('status', 'pending')->count();
+        // Hitung jumlah transaksi pending pada hasil filter
+        $pendingTransactionsCount = $filteredCollection->where('status', 'pending')->count();
+        $filteredPaidCount = $filteredCollection->where('status', 'paid')->count();
+        $filteredMargin = $validTransactions->sum(fn($t) => (float) $t->calculated_margin);
+
+        // Hitung rincian & jumlah metode pembayaran pada hasil filter
+        $paymentMethodTotals = ['Cash' => 0.0, 'Transfer' => 0.0, 'QRIS' => 0.0];
+        $paymentMethodCounts = ['Cash' => 0, 'Transfer' => 0, 'QRIS' => 0];
+
+        foreach ($validTransactions as $t) {
+            $breakdown = $t->getPaymentBreakdown();
+            foreach ($breakdown as $method => $amount) {
+                if ($amount > 0) {
+                    $paymentMethodTotals[$method] = ($paymentMethodTotals[$method] ?? 0.0) + (float) $amount;
+                    $paymentMethodCounts[$method] = ($paymentMethodCounts[$method] ?? 0) + 1;
+                }
+            }
+        }
         
         // ==================== KALKULASI OMSEET ====================
         
@@ -545,6 +593,13 @@ class TransactionController extends Controller
             'totalRevenue', 
             'averageTransaction',
             'pendingTransactionsCount',
+            'filteredMargin',
+            'filteredPaidCount',
+            'filteredMargin',
+            'paymentMethodTotals',
+            'paymentMethodCounts',
+            'filterPeriodLabel',
+            'isFilterActive',
             // Omset data
             'weeklyRevenue',
             'weeklyTransactionCount',
