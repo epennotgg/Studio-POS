@@ -272,14 +272,29 @@ class BookingController extends Controller
     // Selesaikan booking & otomatis buat transaksi di Riwayat Transaksi
     public function markAsDone(Request $request, Booking $booking)
     {
+        $dpAmount = (float) ($booking->down_payment ?? 0);
         $dpMethod = Transaction::normalizePaymentMethod($booking->payment_method ?: 'Cash');
-        $remainingAmt = max(0, (float) $booking->total_amount - (float) ($booking->down_payment ?? 0));
-        $finalMethod = $remainingAmt > 0
-            ? Transaction::normalizePaymentMethod($request->input('final_payment_method', $booking->final_payment_method ?: $dpMethod))
-            : null;
+        $remainingAmt = max(0, (float) $booking->total_amount - $dpAmount);
+        $requestedFinal = trim((string) $request->input('final_payment_method', ''));
+
+        // Metode pelunasan: utamakan pilihan user di form pelunasan.
+        // Jika DP = 0 (belum ada pembayaran saat booking), JANGAN memakai metode DP/booking
+        // karena seluruh uang baru diterima pada pelunasan ini.
+        $finalMethod = null;
+        if ($remainingAmt > 0) {
+            if ($requestedFinal !== '') {
+                $finalMethod = Transaction::normalizePaymentMethod($requestedFinal);
+            } elseif (!empty($booking->final_payment_method)) {
+                $finalMethod = Transaction::normalizePaymentMethod($booking->final_payment_method);
+            } elseif ($dpAmount > 0) {
+                $finalMethod = $dpMethod;
+            } else {
+                $finalMethod = Transaction::normalizePaymentMethod('Cash');
+            }
+        }
 
         try {
-            return DB::transaction(function () use ($request, $booking, $dpMethod, $finalMethod, $remainingAmt) {
+            return DB::transaction(function () use ($request, $booking, $dpAmount, $dpMethod, $finalMethod, $remainingAmt) {
                 $beforeBooking = $booking->toArray();
 
                 $updatePayload = [
@@ -312,7 +327,9 @@ class BookingController extends Controller
                         'migrated_transaction_id' => $transaction->id,
                         'invoice_id' => $transaction->invoice_id,
                         'total_amount' => (float) $booking->total_amount,
-                        'dp_payment' => 'Rp ' . number_format((float) $booking->down_payment, 0, ',', '.') . " ({$dpMethod})",
+                        'dp_payment' => $dpAmount > 0
+                            ? ('Rp ' . number_format($dpAmount, 0, ',', '.') . " ({$dpMethod})")
+                            : '- (belum ada DP / bayar nanti)',
                         'final_payment' => $remainingAmt > 0
                             ? ('Rp ' . number_format($remainingAmt, 0, ',', '.') . " ({$finalMethod})")
                             : 'Lunas saat Booking (Rp 0)',

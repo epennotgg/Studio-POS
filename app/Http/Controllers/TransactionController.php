@@ -86,9 +86,14 @@ class TransactionController extends Controller
                 
                 // Tentukan status transaksi berdasarkan DP
                 $isDP = $request->has('is_dp') && $request->is_dp == '1';
-                $downPayment = $isDP ? ($request->down_payment ?? 0) : 0;
+                // DP 0 = "bayar nanti": tidak ada uang yang diterima, sehingga tidak boleh dibukukan
+                $downPayment = $isDP ? max(0, (float) ($request->down_payment ?? 0)) : 0.0;
                 $status = $isDP ? 'pending' : 'paid';
-                
+
+                // Metode pembayaran pilihan kasir. Untuk transaksi DP 0 metode ini hanya rencana;
+                // pembukuan mengikuti metode pelunasan (final_payment_method) saat tombol Lunas diklik.
+                $paymentMethod = Transaction::normalizePaymentMethod($request->payment_method);
+
                 // A. Buat Header Transaksi
                 $trx = Transaction::create([
                     'invoice_id' => 'INV-' . date('YmdHis') . '-' . rand(100, 999),
@@ -96,7 +101,7 @@ class TransactionController extends Controller
                     'customer_name' => $request->customer_name ?? 'Pelanggan Umum',
                     'customer_phone' => $request->customer_phone ?? null,
                     'customer_type' => $request->customer_type,
-                    'payment_method' => $request->payment_method,
+                    'payment_method' => $paymentMethod,
                     'total_amount' => 0, // Nanti diupdate setelah hitung item
                     'down_payment' => $downPayment,
                     'remaining_amount' => 0, // Nanti diupdate setelah hitung item
@@ -141,7 +146,8 @@ class TransactionController extends Controller
                 }
 
                 // C. Update Total Akhir dan sisa pembayaran
-                $remainingAmount = $grandTotal - $downPayment;
+                // Transaksi lunas (tanpa DP) tidak punya sisa; DP 0 ("bayar nanti") menyisakan seluruh tagihan
+                $remainingAmount = $isDP ? max(0, $grandTotal - $downPayment) : 0;
                 $trx->update([
                     'total_amount' => $grandTotal,
                     'remaining_amount' => $remainingAmount,
@@ -208,6 +214,13 @@ class TransactionController extends Controller
         // Load relasi user dan items->product agar struk lengkap
         $transaction->load(['user', 'items.product']);
         return view('transaction.receipt_iframe', compact('transaction'));
+    }
+
+    // 4b. Menampilkan Invoice PDF (Sederhana, Hitam-Putih, Watermark, QR Code, + Kirim WA)
+    public function invoicePdf(Transaction $transaction)
+    {
+        $transaction->load(['user', 'items.product']);
+        return view('transaction.invoice_pdf', compact('transaction'));
     }
 
     // 4. Menampilkan Riwayat Transaksi
@@ -669,6 +682,10 @@ class TransactionController extends Controller
                 
             $csv = "Invoice ID,Tanggal,Kasir,Pelanggan,Tipe Pelanggan,Metode Bayar,Total,Status\n";
             foreach ($transactions as $transaction) {
+                // Untuk transaksi lunas, tampilkan metode pelunasan yang benar-benar dipakai
+                $methodLabel = $transaction->status === 'paid'
+                    ? $transaction->getEffectiveSettlementMethod()
+                    : Transaction::normalizePaymentMethod($transaction->payment_method);
                 $csv .= sprintf(
                     '"%s","%s","%s","%s","%s","%s","%s","%s"' . "\n",
                     $transaction->invoice_id,
@@ -676,7 +693,7 @@ class TransactionController extends Controller
                     $transaction->user->name ?? 'N/A',
                     $transaction->customer_name ?? 'Pelanggan Umum',
                     $transaction->customer_type,
-                    $transaction->payment_method,
+                    $methodLabel,
                     number_format($transaction->total_amount, 0, ',', '.'),
                     $transaction->status === 'paid' ? 'Lunas' : ($transaction->status === 'pending' ? 'Pending' : 'Dibatalkan')
                 );
@@ -833,18 +850,19 @@ class TransactionController extends Controller
         foreach ($transactions as $t) {
             $rev = $t->status === 'cancelled' ? 0 : ($t->status === 'pending' ? $t->down_payment : $t->total_amount);
             $perc = $totalRevenueForAll > 0 ? ($rev / $totalRevenueForAll) * 100 : 0;
-            $hasDpOrBooking = ((float)$t->down_payment > 0) || str_starts_with((string)$t->invoice_id, 'INV-BK-');
-            $dpAmount = $hasDpOrBooking ? (float)$t->down_payment : 0;
-            $pelunasanAmount = $hasDpOrBooking ? max(0, (float)$t->total_amount - (float)$t->down_payment) : (float)$t->total_amount;
-            $pelunasanMethod = $hasDpOrBooking
-                ? ($t->status === 'paid' ? ($t->final_payment_method ?: $t->payment_method) : ($t->final_payment_method ?: '-'))
-                : $t->payment_method;
+            // DP hanya dibukukan jika benar-benar ada uang masuk (DP 0 = bayar nanti)
+            $dpAmount = (float) $t->down_payment;
+            $pelunasanAmount = max(0, (float) $t->total_amount - $dpAmount);
+            $dpMethodLabel = $dpAmount > 0 ? $t->payment_method : '-';
+            $pelunasanMethod = $t->status === 'paid'
+                ? $t->getEffectiveSettlementMethod()
+                : ($t->getSettlementMethod() ?: '-');
             fputcsv($handle, [
                 $t->invoice_id,
                 $t->created_at->format('d/m/Y H:i'),
                 $t->user->name ?? 'N/A',
                 $t->customer_name,
-                $t->payment_method,
+                $dpMethodLabel,
                 number_format($dpAmount, 0, ',', '.'),
                 $pelunasanMethod,
                 number_format($pelunasanAmount, 0, ',', '.'),
@@ -946,11 +964,21 @@ class TransactionController extends Controller
         try {
             DB::transaction(function () use ($transaction, $request) {
                 $beforeData = $transaction->toArray();
+                $dpAmount = (float) ($transaction->down_payment ?? 0);
+                $pelunasanNominal = max(0, (float) $transaction->total_amount - $dpAmount);
                 $dpMethod = Transaction::normalizePaymentMethod($transaction->payment_method);
-                $finalMethod = $request->filled('final_payment_method')
-                    ? Transaction::normalizePaymentMethod($request->final_payment_method)
-                    : ($transaction->final_payment_method ?: $dpMethod);
-                $pelunasanNominal = max(0, (float) $transaction->total_amount - (float) $transaction->down_payment);
+
+                // Jika tidak ada DP (bayar nanti), seluruh tagihan dibayar pada pelunasan sehingga
+                // metode yang dipilih user HARUS dipakai (bukan metode dari DP/booking).
+                if ($pelunasanNominal <= 0) {
+                    $finalMethod = $transaction->final_payment_method ?: null;
+                } elseif ($request->filled('final_payment_method')) {
+                    $finalMethod = Transaction::normalizePaymentMethod($request->final_payment_method);
+                } else {
+                    // Fallback: pertahankan metode pelunasan yang sudah ada, atau metode DP jika dulu ada DP
+                    $finalMethod = $transaction->final_payment_method
+                        ?: ($dpAmount > 0 ? $dpMethod : Transaction::normalizePaymentMethod('Cash'));
+                }
 
                 // Update status transaksi menjadi 'paid' dan sisa pembayaran menjadi 0
                 $transaction->update([
@@ -966,7 +994,9 @@ class TransactionController extends Controller
                         'invoice_id' => $transaction->invoice_id,
                         'customer_name' => $transaction->customer_name,
                         'total_amount' => 'Rp ' . number_format((float) $transaction->total_amount, 0, ',', '.'),
-                        'dp_payment' => 'Rp ' . number_format((float) $transaction->down_payment, 0, ',', '.') . " ({$dpMethod})",
+                        'dp_payment' => $dpAmount > 0
+                            ? ('Rp ' . number_format($dpAmount, 0, ',', '.') . " ({$dpMethod})")
+                            : '- (tidak ada DP / bayar nanti)',
                         'pelunasan_payment' => 'Rp ' . number_format($pelunasanNominal, 0, ',', '.') . " ({$finalMethod})",
                         'margin' => 'Rp ' . number_format((float) $transaction->calculated_margin, 0, ',', '.'),
                         'before' => $beforeData,
@@ -1258,18 +1288,19 @@ class TransactionController extends Controller
         foreach ($transactions as $t) {
             $rev = $t->status === 'cancelled' ? 0 : ($t->status === 'pending' ? $t->down_payment : $t->total_amount);
             $perc = $totalRevenueForAll > 0 ? ($rev / $totalRevenueForAll) * 100 : 0;
-            $hasDpOrBooking = ((float)$t->down_payment > 0) || str_starts_with((string)$t->invoice_id, 'INV-BK-');
-            $dpAmount = $hasDpOrBooking ? (float)$t->down_payment : 0;
-            $pelunasanAmount = $hasDpOrBooking ? max(0, (float)$t->total_amount - (float)$t->down_payment) : (float)$t->total_amount;
-            $pelunasanMethod = $hasDpOrBooking
-                ? ($t->status === 'paid' ? ($t->final_payment_method ?: $t->payment_method) : ($t->final_payment_method ?: '-'))
-                : $t->payment_method;
+            // DP hanya dibukukan jika benar-benar ada uang masuk (DP 0 = bayar nanti)
+            $dpAmount = (float) $t->down_payment;
+            $pelunasanAmount = max(0, (float) $t->total_amount - $dpAmount);
+            $dpMethodLabel = $dpAmount > 0 ? $t->payment_method : '-';
+            $pelunasanMethod = $t->status === 'paid'
+                ? $t->getEffectiveSettlementMethod()
+                : ($t->getSettlementMethod() ?: '-');
             fputcsv($handle, [
                 $t->invoice_id,
                 $t->created_at->format('d/m/Y H:i'),
                 $t->user->name ?? 'N/A',
                 $t->customer_name,
-                $t->payment_method,
+                $dpMethodLabel,
                 number_format($dpAmount, 0, ',', '.'),
                 $pelunasanMethod,
                 number_format($pelunasanAmount, 0, ',', '.'),

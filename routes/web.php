@@ -55,6 +55,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/kasir/checkout', [TransactionController::class, 'store'])->name('transaction.store');
     Route::get('/transaksi/struk/{transaction}', [TransactionController::class, 'receipt'])->name('transaction.receipt');
     Route::get('/transaksi/struk-iframe/{transaction}', [TransactionController::class, 'receiptIframe'])->name('transaction.receipt.iframe');
+    Route::get('/transaksi/invoice-pdf/{transaction}', [TransactionController::class, 'invoicePdf'])->name('transaction.invoice.pdf');
     
     // Riwayat Transaksi
     Route::get('/transaksi/riwayat', [TransactionController::class, 'history'])->name('transaction.history');

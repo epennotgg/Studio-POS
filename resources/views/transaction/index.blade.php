@@ -44,7 +44,7 @@
                 </div>
                 
                 <div class="form-group">
-                    <label class="form-label">Metode Pembayaran</label>
+                    <label class="form-label" id="payment_method_label">Metode Pembayaran</label>
                     <select name="payment_method" class="form-control" required>
                         <option value="Cash">Tunai (Cash)</option>
                         <option value="Transfer">Transfer Bank</option>
@@ -63,8 +63,8 @@
                 </div>
                 
                 <div class="form-group" id="dp_amount_group" style="display: none;">
-                    <label class="form-label">Jumlah DP</label>
-                    <input type="number" id="down_payment" name="down_payment" class="form-control" min="0" placeholder="Masukkan jumlah DP">
+                    <label class="form-label">Jumlah DP (bisa 0 jika bayar nanti)</label>
+                    <input type="number" id="down_payment" name="down_payment" class="form-control" min="0" placeholder="Masukkan jumlah DP (min. 0)">
                     <div class="text-sm text-gray-600 mt-1" id="dp_info"></div>
                 </div>
             </div>
@@ -824,10 +824,11 @@
         // Validate DP amount if DP is checked
         const isDP = document.getElementById('is_dp').checked;
         if (isDP) {
-            const dpAmount = parseFloat(document.getElementById('down_payment').value) || 0;
+            const rawDpVal = document.getElementById('down_payment').value;
+            const dpAmount = rawDpVal === '' ? 0 : parseFloat(rawDpVal);
             const total = calculateTotalAmount();
             
-            if (dpAmount <= 0) return alert("Jumlah DP harus lebih dari 0!");
+            if (isNaN(dpAmount) || dpAmount < 0) return alert("Jumlah DP minimal Rp 0!");
             if (dpAmount >= total) return alert("Jumlah DP tidak boleh sama atau melebihi total harga!");
         }
 
@@ -918,6 +919,11 @@
         const dpAmountGroup = document.getElementById('dp_amount_group');
         const dpInput = document.getElementById('down_payment');
         const dpInfo = document.getElementById('dp_info');
+        const paymentLabel = document.getElementById('payment_method_label');
+
+        if (paymentLabel) {
+            paymentLabel.textContent = isDP ? 'Metode Pembayaran DP' : 'Metode Pembayaran';
+        }
         
         if (isDP) {
             dpAmountGroup.style.display = 'block';
@@ -949,7 +955,7 @@
         
         dpInfo.innerHTML = `
             Total: Rp ${formatNumber(totalAmount)}<br>
-            DP: Rp ${formatNumber(dpAmount)}<br>
+            DP: Rp ${formatNumber(dpAmount)}${dpAmount === 0 ? ' <span class="text-amber-600 font-semibold">(metode pembayaran ditentukan saat pelunasan)</span>' : ''}<br>
             Sisa: Rp ${formatNumber(remaining)}
         `;
     }

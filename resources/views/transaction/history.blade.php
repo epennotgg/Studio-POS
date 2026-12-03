@@ -916,9 +916,11 @@
                         @foreach($transactions as $transaction)
                             @php
                                 $isBookingTx = str_starts_with((string) $transaction->invoice_id, 'INV-BK-');
-                                $hasDp = ((float) $transaction->down_payment > 0) || $isBookingTx;
+                                // DP hanya dianggap ada jika uangnya BENAR-BENAR diterima (DP 0 = bayar nanti)
                                 $dpAmt = (float) $transaction->down_payment;
+                                $hasDp = $dpAmt > 0;
                                 $remAmt = max(0, (float) $transaction->total_amount - $dpAmt);
+                                $settlementMethodRow = $transaction->getEffectiveSettlementMethod();
                             @endphp
                             <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
                                 <td class="px-4 py-3.5 font-semibold text-sm text-blue-600 dark:text-blue-400 whitespace-nowrap">
@@ -970,9 +972,7 @@
                                 <td class="px-4 py-3.5 whitespace-nowrap">
                                     @php
                                         $dpMethodRow = \App\Models\Transaction::normalizePaymentMethod($transaction->payment_method);
-                                        $finalMethodRow = $transaction->final_payment_method
-                                            ? \App\Models\Transaction::normalizePaymentMethod($transaction->final_payment_method)
-                                            : $dpMethodRow;
+                                        $finalMethodRow = $transaction->getSettlementMethod() ?: $dpMethodRow;
 
                                         $renderMethodBadge = function($method, $prefix = '') {
                                             if ($method === 'Cash') {
@@ -984,24 +984,31 @@
                                             }
                                         };
                                     @endphp
-                                    @if($hasDp && $remAmt > 0)
+                                    @if($hasDp)
                                         <div class="flex flex-col gap-1 items-start">
                                             {!! $renderMethodBadge($dpMethodRow, 'DP') !!}
                                             @if($transaction->status === 'paid')
                                                 {!! $renderMethodBadge($finalMethodRow, 'Lunas') !!}
-                                            @else
+                                            @elseif($transaction->status === 'pending')
                                                 <span class="inline-flex items-center px-2 py-0.5 rounded-badge text-[11px] font-medium bg-red-50 text-red-600">
                                                     <i class="fas fa-hourglass-half mr-1"></i> Sisa: Belum Lunas
                                                 </span>
                                             @endif
                                         </div>
+                                    @elseif($transaction->status === 'paid')
+                                        {{-- Tanpa DP: seluruh uang masuk lewat metode pelunasan yang dipilih saat klik Lunas --}}
+                                        {!! $renderMethodBadge($settlementMethodRow) !!}
+                                    @elseif($transaction->status === 'pending')
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-badge text-xs font-medium bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200">
+                                            <i class="fas fa-wallet mr-1"></i> Belum Bayar
+                                        </span>
                                     @else
                                         {!! $renderMethodBadge($dpMethodRow) !!}
                                     @endif
                                 </td>
                                 <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                     <div class="font-bold text-green-600 text-sm">Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</div>
-                                    @if($hasDp && $dpAmt > 0)
+                                    @if($hasDp)
                                         <div class="text-[10px] text-gray-500 mt-0.5">
                                             DP ({{ $dpMethodRow === 'Cash' ? 'Tunai' : $dpMethodRow }}): Rp {{ number_format($dpAmt, 0, ',', '.') }}
                                         </div>
@@ -1010,6 +1017,12 @@
                                                 {{ $transaction->status === 'paid' ? 'Pelunasan (' . ($finalMethodRow === 'Cash' ? 'Tunai' : $finalMethodRow) . ')' : 'Sisa' }}: Rp {{ number_format($remAmt, 0, ',', '.') }}
                                             </div>
                                         @endif
+                                    @elseif($remAmt > 0 && $transaction->status !== 'cancelled')
+                                        <div class="text-[10px] {{ $transaction->status === 'paid' ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-red-500 font-medium' }}">
+                                            {{ $transaction->status === 'paid'
+                                                ? 'Pelunasan (' . ($settlementMethodRow === 'Cash' ? 'Tunai' : $settlementMethodRow) . ')'
+                                                : 'Sisa (Belum Bayar)' }}: Rp {{ number_format($remAmt, 0, ',', '.') }}
+                                        </div>
                                     @endif
                                 </td>
                                 @if(Auth::user()->role === 'admin')
@@ -1037,6 +1050,12 @@
                                             data-id="{{ $transaction->id }}">
                                             <i class="fas fa-eye mr-1"></i> Detail
                                         </button>
+                                        <a href="{{ Route::has('transaction.invoice.pdf') ? route('transaction.invoice.pdf', $transaction->id) : url('/transaksi/invoice-pdf/' . $transaction->id) }}"
+                                            target="_blank"
+                                            class="btn btn-secondary text-xs py-1.5 px-3 rounded-lg font-bold"
+                                            title="Buat Invoice PDF & Kirim ke WhatsApp">
+                                            <i class="fas fa-file-pdf mr-1"></i> PDF
+                                        </a>
                                         @if(in_array($transaction->status, ['paid', 'pending']) && (Auth::user()->role === 'admin' || Auth::id() == $transaction->user_id))
                                             <button type="button" class="btn btn-danger text-xs py-1.5 px-3 rounded-lg font-bold btn-cancel-trans"
                                                 data-id="{{ $transaction->id }}">
@@ -1050,7 +1069,7 @@
                                                 data-total="{{ (float)$transaction->total_amount }}"
                                                 data-dp="{{ (float)$transaction->down_payment }}"
                                                 data-dp-method="{{ $dpMethodRow }}"
-                                                data-final-method="{{ $finalMethodRow }}">
+                                                data-final-method="{{ $transaction->getSettlementMethod() ?? '' }}">
                                                 <i class="fas fa-check-circle mr-1"></i> Lunas
                                             </button>
                                         @endif
@@ -1112,6 +1131,9 @@
         <div class="modal-header">
             <h3 class="text-lg font-semibold text-gray-900">Detail Transaksi</h3>
             <div class="flex gap-2">
+                <button type="button" class="btn btn-secondary" onclick="openInvoicePdf()">
+                    <i class="fas fa-file-pdf mr-1"></i> PDF
+                </button>
                 <button type="button" class="btn btn-primary" onclick="printTransactionDetails()">
                     <i class="fas fa-print mr-1"></i> Cetak
                 </button>
@@ -1244,6 +1266,12 @@
             printWindow.onload = () => printWindow.print();
         };
 
+        window.openInvoicePdf = function (transactionId) {
+            const id = transactionId || window.currentTransactionId;
+            if (!id) return alert('Tidak ada transaksi yang dipilih');
+            window.open(`/transaksi/invoice-pdf/${id}`, '_blank');
+        };
+
         window.cancelTransaction = function (transactionId) {
             if (!confirm('Apakah Anda yakin ingin membatalkan transaksi ini? Stok produk akan dikembalikan.')) return;
 
@@ -1283,7 +1311,16 @@
 
             const selectEl = document.getElementById('markPaidFinalMethod');
             if (selectEl) {
-                selectEl.value = ['Cash', 'Transfer', 'QRIS'].includes(finalMethod) ? finalMethod : (['Cash', 'Transfer', 'QRIS'].includes(dpMethod) ? dpMethod : 'Cash');
+                // Prioritas: metode pelunasan yang sudah tersimpan -> metode DP (jika ada DP) -> Cash.
+                // Untuk DP 0 (bayar nanti) JANGAN memakai metode dari transaksi/booking,
+                // karena pembayaran baru terjadi saat pelunasan ini.
+                let defaultMethod = 'Cash';
+                if (['Cash', 'Transfer', 'QRIS'].includes(finalMethod)) {
+                    defaultMethod = finalMethod;
+                } else if (dpAmount > 0 && ['Cash', 'Transfer', 'QRIS'].includes(dpMethod)) {
+                    defaultMethod = dpMethod;
+                }
+                selectEl.value = defaultMethod;
             }
 
             openModal('markAsPaidModal');

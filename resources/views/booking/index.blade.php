@@ -210,7 +210,11 @@
                             Rp {{ number_format($booking->total_amount, 0, ',', '.') }}
                         </td>
                         <td class="px-4 py-3.5 text-right whitespace-nowrap">
-                            <div class="text-[10px] font-bold text-green-600 dark:text-green-400">DP: {{ number_format($booking->down_payment, 0, ',', '.') }}</div>
+                            @if((float) $booking->down_payment > 0)
+                                <div class="text-[10px] font-bold text-green-600 dark:text-green-400">DP: {{ number_format($booking->down_payment, 0, ',', '.') }}</div>
+                            @else
+                                <div class="text-[10px] font-bold text-gray-400 dark:text-gray-500">DP: Belum Ada</div>
+                            @endif
                             <div class="text-[10px] {{ $isCompleted ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-red-500 font-medium' }}">
                                 {{ $isCompleted ? 'Lunas' : 'Sisa: ' . number_format($booking->total_amount - $booking->down_payment, 0, ',', '.') }}
                             </div>
@@ -247,7 +251,7 @@
                                             data-total="{{ (float)$booking->total_amount }}"
                                             data-dp="{{ (float)$booking->down_payment }}"
                                             data-dp-method="{{ $booking->payment_method ?? 'Cash' }}"
-                                            data-final-method="{{ $booking->final_payment_method ?? $booking->payment_method ?? 'Cash' }}"
+                                            data-final-method="{{ $booking->final_payment_method ?? '' }}"
                                             onclick="openCompleteBookingModal(this.dataset.id, this.dataset.code, this.dataset.customer, parseFloat(this.dataset.total), parseFloat(this.dataset.dp), this.dataset.dpMethod, this.dataset.finalMethod)">
                                             <i class="fas fa-check"></i>
                                         </button>
@@ -684,11 +688,20 @@
         document.getElementById('completeModalCustomer').textContent = customer;
         document.getElementById('completeModalTotal').textContent = formatRp(total);
         document.getElementById('completeModalDpAmount').textContent = formatRp(dp);
-        document.getElementById('completeModalDpMethod').textContent = 'Metode: ' + (dpMethod || 'Cash');
+        document.getElementById('completeModalDpMethod').textContent = dp > 0
+            ? 'Metode: ' + (dpMethod || 'Cash')
+            : 'Belum ada pembayaran DP';
         document.getElementById('completeModalRemainingAmount').textContent = formatRp(remaining);
 
         const selectMethod = document.getElementById('completeModalFinalMethod');
-        const normalizedFinal = ['Cash', 'Transfer', 'QRIS'].includes(finalMethod) ? finalMethod : (['Cash', 'Transfer', 'QRIS'].includes(dpMethod) ? dpMethod : 'Cash');
+        // Prioritas: metode pelunasan yang sudah tersimpan -> metode DP (jika DP benar-benar dibayar) -> Cash.
+        // Untuk DP 0, jangan memakai metode dari booking karena pembayaran baru terjadi saat pelunasan.
+        let normalizedFinal = 'Cash';
+        if (['Cash', 'Transfer', 'QRIS'].includes(finalMethod)) {
+            normalizedFinal = finalMethod;
+        } else if (dp > 0 && ['Cash', 'Transfer', 'QRIS'].includes(dpMethod)) {
+            normalizedFinal = dpMethod;
+        }
         selectMethod.value = normalizedFinal;
 
         const remainingSection = document.getElementById('completeModalRemainingSection');

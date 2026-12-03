@@ -85,15 +85,20 @@
 
     <div class="text-right">
         @php
-            $hasDpReceipt = ((float)($transaction->down_payment ?? 0) > 0) || str_starts_with((string)($transaction->invoice_id ?? ''), 'INV-BK-');
+            // DP hanya dicetak jika uangnya benar-benar diterima (DP 0 = bayar nanti)
             $dpAmtReceipt = (float)($transaction->down_payment ?? 0);
+            $hasDpReceipt = $dpAmtReceipt > 0;
             $sisaAmtReceipt = max(0, (float)($transaction->total_amount ?? 0) - $dpAmtReceipt);
             $dpMethodReceipt = $transaction->payment_method ?: 'Cash';
-            $finalMethodReceipt = $transaction->final_payment_method ?: $dpMethodReceipt;
+            $finalMethodReceipt = $transaction->getEffectiveSettlementMethod();
         @endphp
         @if($transaction->status == 'pending')
             <strong>Total Tagihan: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
-            <strong>DP ({{ $dpMethodReceipt }}): Rp {{ number_format($dpAmtReceipt, 0, ',', '.') }}</strong><br>
+            @if($hasDpReceipt)
+                <strong>DP ({{ $dpMethodReceipt }}): Rp {{ number_format($dpAmtReceipt, 0, ',', '.') }}</strong><br>
+            @else
+                <strong>DP: Rp 0 (Belum ada pembayaran)</strong><br>
+            @endif
             <strong>Sisa: Rp {{ number_format($transaction->remaining_amount ?? $sisaAmtReceipt, 0, ',', '.') }}</strong><br>
             <strong>Status: PENDING</strong><br>
         @elseif($hasDpReceipt)
@@ -106,7 +111,8 @@
         @else
             <strong>Total: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
             <strong>Status: LUNAS</strong><br>
-            Metode: {{ $dpMethodReceipt }}
+            {{-- Tanpa DP: tampilkan metode pelunasan yang benar-benar dipakai --}}
+            Metode: {{ $finalMethodReceipt }}
         @endif
     </div>
 

@@ -71,24 +71,12 @@
             background: #3b82f6;
             color: white;
         }
-        
-        .close-btn {
-            background: #ef4444;
-            color: white;
-        }
-        
-        .back-btn {
-            background: #6b7280;
-            color: white;
-        }
     </style>
 </head>
 <body>
     <!-- Control buttons (only visible when not printing) -->
     <div class="receipt-controls no-print">
         <button class="control-btn print-btn" onclick="printReceipt()">🖨️ Cetak</button>
-        <button class="control-btn close-btn" onclick="closeReceipt()">✕ Tutup</button>
-        <button class="control-btn back-btn" onclick="goBack()">← Kembali</button>
     </div>
     
     <!-- Receipt content -->
@@ -141,15 +129,20 @@
 
     <div class="text-right">
         @php
-            $hasDpReceipt = ((float)($transaction->down_payment ?? 0) > 0) || str_starts_with((string)($transaction->invoice_id ?? ''), 'INV-BK-');
+            // DP hanya dicetak jika uangnya benar-benar diterima (DP 0 = bayar nanti)
             $dpAmtReceipt = (float)($transaction->down_payment ?? 0);
+            $hasDpReceipt = $dpAmtReceipt > 0;
             $sisaAmtReceipt = max(0, (float)($transaction->total_amount ?? 0) - $dpAmtReceipt);
             $dpMethodReceipt = $transaction->payment_method ?: 'Cash';
-            $finalMethodReceipt = $transaction->final_payment_method ?: $dpMethodReceipt;
+            $finalMethodReceipt = $transaction->getEffectiveSettlementMethod();
         @endphp
         @if($transaction->status == 'pending')
             <strong>Total Tagihan: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
-            <strong>DP ({{ $dpMethodReceipt }}): Rp {{ number_format($dpAmtReceipt, 0, ',', '.') }}</strong><br>
+            @if($hasDpReceipt)
+                <strong>DP ({{ $dpMethodReceipt }}): Rp {{ number_format($dpAmtReceipt, 0, ',', '.') }}</strong><br>
+            @else
+                <strong>DP: Rp 0</strong><br>
+            @endif
             <strong>Sisa: Rp {{ number_format($transaction->remaining_amount ?? $sisaAmtReceipt, 0, ',', '.') }}</strong><br>
             <strong>Status: PENDING</strong><br>
         @elseif($hasDpReceipt)
@@ -162,7 +155,8 @@
         @else
             <strong>Total: Rp {{ number_format($transaction->total_amount, 0, ',', '.') }}</strong><br>
             <strong>Status: LUNAS</strong><br>
-            Metode: {{ $dpMethodReceipt }}
+            {{-- Tanpa DP: tampilkan metode pelunasan yang benar-benar dipakai --}}
+            Metode: {{ $finalMethodReceipt }}
         @endif
     </div>
 

@@ -47,13 +47,43 @@ class Transaction extends Model
     }
 
     /**
-     * Apakah transaksi berasal dari Booking atau memiliki pembayaran bertahap (DP + Pelunasan)
+     * Apakah transaksi memiliki pembayaran bertahap (DP + Pelunasan)
      */
     public function hasSplitPayment(): bool
     {
-        return str_starts_with((string) $this->invoice_id, 'INV-BK-')
-            || !empty($this->final_payment_method)
-            || ((float) $this->down_payment > 0 && $this->status === 'paid');
+        return $this->hasDownPaymentPaid() || !empty($this->final_payment_method);
+    }
+
+    /**
+     * Apakah ada uang muka (DP) yang BENAR-BENAR diterima.
+     *
+     * Catatan penting: DP = 0 (bayar nanti) bukan pembayaran, sehingga tidak boleh
+     * dibukukan ke metode pembayaran apa pun. Metode pembayaran baru dicatat pada
+     * saat pelunasan (final_payment_method).
+     */
+    public function hasDownPaymentPaid(): bool
+    {
+        return (float) ($this->down_payment ?? 0) > 0;
+    }
+
+    /**
+     * Metode pembayaran pelunasan yang tercatat. Null jika belum pernah dilunasi.
+     */
+    public function getSettlementMethod(): ?string
+    {
+        $method = trim((string) ($this->final_payment_method ?? ''));
+
+        return $method !== '' ? self::normalizePaymentMethod($method) : null;
+    }
+
+    /**
+     * Metode pembayaran yang benar-benar dipakai untuk melunasi tagihan.
+     * Jika metode pelunasan belum tercatat (transaksi lunas langsung / data lama),
+     * gunakan metode pembayaran utama.
+     */
+    public function getEffectiveSettlementMethod(): string
+    {
+        return $this->getSettlementMethod() ?: self::normalizePaymentMethod($this->payment_method);
     }
 
     /**
@@ -68,32 +98,37 @@ class Transaction extends Model
         }
 
         $dpMethod = self::normalizePaymentMethod($this->payment_method);
-        $finalMethod = self::normalizePaymentMethod($this->final_payment_method ?: $this->payment_method);
+        $settlementMethod = $this->getEffectiveSettlementMethod();
 
         if (!isset($breakdown[$dpMethod])) {
             $breakdown[$dpMethod] = 0.0;
         }
-        if (!isset($breakdown[$finalMethod])) {
-            $breakdown[$finalMethod] = 0.0;
+        if (!isset($breakdown[$settlementMethod])) {
+            $breakdown[$settlementMethod] = 0.0;
         }
 
+        $dpAmount = (float) ($this->down_payment ?? 0);
+        $totalAmount = (float) ($this->total_amount ?? 0);
+
         if ($this->status === 'pending') {
-            $breakdown[$dpMethod] += (float) $this->down_payment;
+            // Hanya DP yang benar-benar diterima yang masuk pembukuan (DP 0 = belum ada uang masuk)
+            if ($dpAmount > 0) {
+                $breakdown[$dpMethod] += $dpAmount;
+            }
             return $breakdown;
         }
 
         // Status === 'paid'
-        $dpAmount = (float) ($this->down_payment ?? 0);
-        $totalAmount = (float) ($this->total_amount ?? 0);
-
         if ($dpAmount > 0 && $dpAmount < $totalAmount) {
-            $sisaAmount = $totalAmount - $dpAmount;
+            // DP dibayar dengan satu metode, sisa dilunasi dengan metode lain
             $breakdown[$dpMethod] += $dpAmount;
-            $breakdown[$finalMethod] += $sisaAmount;
-        } elseif ($dpAmount <= 0 && !empty($this->final_payment_method)) {
-            $breakdown[$finalMethod] += $totalAmount;
-        } else {
+            $breakdown[$settlementMethod] += $totalAmount - $dpAmount;
+        } elseif ($dpAmount > 0) {
+            // DP menutup seluruh tagihan (lunas sejak awal)
             $breakdown[$dpMethod] += $totalAmount;
+        } else {
+            // Tanpa DP (bayar nanti): seluruh uang masuk lewat metode pelunasan
+            $breakdown[$settlementMethod] += $totalAmount;
         }
 
         return $breakdown;
@@ -105,7 +140,7 @@ class Transaction extends Model
      */
     public function getCalculatedMarginAttribute(): float
     {
-        if ($this->status === 'cancelled') {
+        if ($this->status === 'cancelled' || ($this->status === 'pending' && (float) ($this->down_payment ?? 0) <= 0)) {
             return 0.0;
         }
 
